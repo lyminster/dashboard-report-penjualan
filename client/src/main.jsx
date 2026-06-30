@@ -835,7 +835,7 @@ function SkuView({ mappings, storeId, onSaved }) {
 
   useEffect(() => {
     setPage(1);
-  }, [query, rows]);
+  }, [query, storeId]);
 
   function updateRow(id, patch) {
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));

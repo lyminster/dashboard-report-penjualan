@@ -1,1 +1,5 @@
-SalesPilot API running on http://localhost:3000 (postgres)
+
+> dashboard-report-penjualan@0.1.0 start
+> node server/index.js
+
+SalesPilot API running on http://localhost:3000 (sqlite)
