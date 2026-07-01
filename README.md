@@ -1,16 +1,19 @@
-# SalesPilot Shopee
+# SalesPilot Commerce
 
-Aplikasi web untuk upload 3 laporan Shopee per toko dan periode, lalu melihat omzet, income diterima, biaya iklan, ROAS, margin, serta profit bersih berdasarkan SKU internal dan harga modal.
+Aplikasi web untuk mengolah laporan Shopee dan TikTok Shop per toko dan periode, lalu melihat pendapatan, settlement, biaya, margin, serta profit bersih berdasarkan SKU dan harga modal.
 
 ## Fitur
 
 - Multi toko.
+- Dashboard Shopee dan TikTok Shop yang terpisah.
 - Upload bulanan untuk 3 file: Iklan Shopee, Income Shopee, dan Shopee Shop Stats.
+- Upload bulanan untuk 2 file TikTok: Income/Settlement dan Semua Pesanan.
 - Upload ulang toko + bulan + tahun yang sama otomatis mengganti data lama.
 - Laporan berdasarkan bulan atau full tahun.
 - Grafik tren income, biaya iklan, dan profit bersih.
 - Tabel profit per produk.
 - Menu mapping ID produk Shopee ke SKU internal dan harga modal.
+- Seller SKU TikTok otomatis memakai harga modal SKU yang sama dari toko tersebut.
 - Database lokal SQLite, atau PostgreSQL jika `DATABASE_URL` diset di Railway.
 
 ## Jalan Lokal
@@ -66,6 +69,25 @@ Untuk format file Shopee yang saat ini diuji:
 - Omzet, qty transaksi, income diterima, modal, dan profit produk di laporan cash/profit hanya dihitung dari file Income.
 - Jika satu nomor pesanan berisi lebih dari satu produk, `Total Penghasilan` order dialokasikan ke baris produk memakai bobot `Biaya Proses Pesanan per Produk (Prorata harga produk tiap pesanan)`.
 
+## Catatan Data TikTok Shop
+
+Pilih `TikTok Shop` pada sidebar, buka menu Upload Data, lalu upload dua file untuk toko, bulan, dan tahun yang dipilih:
+
+1. File Income/Settlement yang memiliki sheet `Detail pesanan`.
+2. File Semua Pesanan yang memiliki sheet `OrderSKUList`.
+
+Aturan perhitungannya:
+
+- Pendapatan kotor, dana diselesaikan, dan biaya TikTok diambil dari file Income/Settlement.
+- Status selesai, dibatalkan, quantity return/cancel, nama produk, dan Seller SKU diambil dari file Semua Pesanan.
+- Kedua file dijoin berdasarkan `Order ID`.
+- Jika satu order memiliki lebih dari satu SKU, settlement dialokasikan proporsional berdasarkan `SKU Subtotal After Discount`.
+- Total modal memakai quantity bersih yang berhasil direkonsiliasi dikali harga modal Seller SKU.
+- Order settlement yang tidak ditemukan pada file Semua Pesanan tetap masuk ke total dana, tetapi ditampilkan sebagai peringatan rekonsiliasi dan tidak dialokasikan ke produk/modal.
+- Upload ulang periode TikTok hanya mengganti data TikTok pada periode tersebut dan tidak menghapus data Shopee.
+
+File TikTok yang sudah diuji memiliki kolom utama `ID Pesanan/Penyesuaian`, `Jumlah penyelesaian pembayaran`, `Total Pendapatan`, `Total Biaya`, `Order ID`, `Order Status`, `Seller SKU`, `Product Name`, `Quantity`, dan `SKU Subtotal After Discount`.
+
 ## Penyimpanan File Upload
 
 File Excel/CSV asli yang diupload tidak disimpan permanen oleh aplikasi. File hanya dibaca saat request upload berjalan, lalu hasil parsing-nya dimasukkan ke database.
@@ -74,6 +96,7 @@ Yang disimpan di database:
 
 - metadata upload seperti nama file, jenis file, periode, dan jumlah row;
 - data hasil ekstrak untuk laporan penjualan, iklan, status transaksi, dan mapping produk;
+- ringkasan settlement dan hasil rekonsiliasi TikTok per periode;
 - raw row hasil parsing dalam bentuk JSON untuk kebutuhan audit/debug.
 
 Yang tidak disimpan:

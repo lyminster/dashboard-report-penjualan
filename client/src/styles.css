@@ -67,6 +67,46 @@ select {
   font-size: 13px;
 }
 
+.marketplace-switcher {
+  display: grid;
+  gap: 6px;
+}
+
+.marketplace-switcher > span {
+  color: #9ca3af;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 6px 3px;
+}
+
+.marketplace-switcher button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #4b5563;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.marketplace-switcher button:hover,
+.marketplace-switcher button.active {
+  background: #eef6f5;
+  color: #0f766e;
+  font-weight: 700;
+}
+
+.marketplace-switcher button.shopee svg {
+  color: #ea580c;
+}
+
+.marketplace-switcher button.tiktok svg {
+  color: #ef4444;
+}
+
 .nav-list {
   display: grid;
   gap: 6px;
@@ -404,6 +444,7 @@ input {
 .chart-wrap {
   height: 310px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .chart-wrap.small {
@@ -478,6 +519,37 @@ td span,
   gap: 10px;
 }
 
+.tiktok-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tiktok-status-grid > div {
+  padding-right: 12px;
+  border-right: 1px solid #e5e7eb;
+}
+
+.tiktok-status-grid > div:last-child {
+  border-right: 0;
+}
+
+.tiktok-status-grid strong,
+.tiktok-status-grid span {
+  display: block;
+}
+
+.tiktok-status-grid strong {
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.tiktok-status-grid span {
+  margin-top: 6px;
+  color: #6b7280;
+  font-size: 12px;
+}
+
 .status-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -499,6 +571,50 @@ td span,
 .status-row span {
   color: #6b7280;
   font-size: 12px;
+}
+
+.reconciliation-progress {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #e5e7eb;
+}
+
+.reconciliation-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #0f766e;
+}
+
+.reconciliation-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 14px;
+}
+
+.reconciliation-summary > div:last-child {
+  text-align: right;
+}
+
+.reconciliation-summary strong,
+.reconciliation-summary span {
+  display: block;
+}
+
+.reconciliation-summary strong {
+  font-size: 13px;
+}
+
+.reconciliation-summary span {
+  margin-top: 3px;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.warning-text {
+  color: #b45309;
 }
 
 .history-row {
@@ -796,6 +912,19 @@ td span,
     display: none;
   }
 
+  .marketplace-switcher {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 8px;
+  }
+
+  .marketplace-switcher > span {
+    display: none;
+  }
+
+  .marketplace-switcher button {
+    justify-content: center;
+  }
+
   .nav-list {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -826,5 +955,21 @@ td span,
 
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .reconciliation-summary {
+    display: grid;
+  }
+
+  .reconciliation-summary > div:last-child {
+    text-align: left;
+  }
+
+  .tiktok-status-grid {
+    gap: 8px;
+  }
+
+  .tiktok-status-grid strong {
+    font-size: 20px;
   }
 }

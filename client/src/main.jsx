@@ -11,11 +11,13 @@ import {
   Database,
   FileSpreadsheet,
   LineChart,
+  Music2,
   PackageSearch,
   Plus,
   RefreshCw,
   Save,
   Search,
+  ShoppingBag,
   Store,
   Upload,
 } from "lucide-react";
@@ -80,6 +82,26 @@ const reportMonthOptions = [...monthOptions, { value: "all", label: "Full Tahun"
 const yearOptions = years.map((value) => ({ value, label: value }));
 const productPageSize = 10;
 const mappingPageSize = 15;
+const marketplaces = [
+  { value: "shopee", label: "Shopee", icon: ShoppingBag },
+  { value: "tiktok", label: "TikTok Shop", icon: Music2 },
+];
+
+const uploadKindLabels = {
+  ads: "ADS",
+  income: "INCOME",
+  stats: "STATS",
+  tiktok_income: "INCOME / SETTLEMENT",
+  tiktok_orders: "SEMUA PESANAN",
+};
+
+const feeLabels = {
+  "Biaya komisi platform": "Komisi platform",
+  "Biaya layanan cashback bonus": "Cashback bonus",
+  "Komisi dinamis": "Komisi dinamis",
+  "Biaya pemrosesan pesanan": "Pemrosesan pesanan",
+  "Biaya iklan GMV Max": "Iklan GMV Max",
+};
 
 function currency(value) {
   return new Intl.NumberFormat("id-ID", {
@@ -184,6 +206,7 @@ function SelectControl({ icon, value, onChange, options, ariaLabel, disabled = f
 
 function App() {
   const [activeView, setActiveView] = useState("dashboard");
+  const [marketplace, setMarketplace] = useState("shopee");
   const [stores, setStores] = useState([]);
   const [storeId, setStoreId] = useState("");
   const [year, setYear] = useState("2026");
@@ -216,7 +239,7 @@ function App() {
     setError("");
     try {
       const [nextReport, nextMappings] = await Promise.all([
-        api.get(`/report?storeId=${storeId}&year=${year}&month=${month}`),
+        api.get(`/report?storeId=${storeId}&year=${year}&month=${month}&marketplace=${marketplace}`),
         api.get(`/mappings?storeId=${storeId}`),
       ]);
       setReport(nextReport);
@@ -258,7 +281,7 @@ function App() {
 
   useEffect(() => {
     refresh();
-  }, [storeId, year, month]);
+  }, [storeId, year, month, marketplace]);
 
   const selectedStore = stores.find((store) => String(store.id) === String(storeId));
   const currentLabel = month === "all"
@@ -272,8 +295,24 @@ function App() {
           <div className="brand-mark"><BarChart3 size={20} /></div>
           <div>
             <strong>SalesPilot</strong>
-            <span>Shopee</span>
+            <span>Commerce Analytics</span>
           </div>
+        </div>
+        <div className="marketplace-switcher" aria-label="Pilih marketplace">
+          <span>MARKETPLACE</span>
+          {marketplaces.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                type="button"
+                className={marketplace === item.value ? `active ${item.value}` : item.value}
+                key={item.value}
+                onClick={() => setMarketplace(item.value)}
+              >
+                <Icon size={18} /> {item.label}
+              </button>
+            );
+          })}
         </div>
         <nav className="nav-list">
           <button className={activeView === "dashboard" ? "active" : ""} onClick={() => setActiveView("dashboard")}>
@@ -295,8 +334,8 @@ function App() {
       <main className="workspace">
         <header className="topbar">
           <div>
-            <h1>{activeView === "dashboard" ? "Dashboard" : activeView === "upload" ? "Upload Data Bulanan" : "Mapping SKU & Harga Modal"}</h1>
-            <p>{selectedStore?.name ?? "Toko"} · {currentLabel}</p>
+            <h1>{activeView === "dashboard" ? (marketplace === "tiktok" ? "Dashboard TikTok Shop" : "Dashboard Shopee") : activeView === "upload" ? `Upload Data ${marketplace === "tiktok" ? "TikTok Shop" : "Shopee"}` : "Mapping SKU & Harga Modal"}</h1>
+            <p>{selectedStore?.name ?? "Toko"} / {currentLabel}</p>
           </div>
           <div className="toolbar">
             <SelectControl
@@ -329,9 +368,11 @@ function App() {
         {error && <div className="alert error">{error}</div>}
         {notice && <div className="alert success">{notice}</div>}
 
-        {activeView === "dashboard" && <Dashboard report={report} loading={loading} />}
+        {activeView === "dashboard" && <Dashboard report={report} loading={loading} marketplace={marketplace} />}
         {activeView === "upload" && (
           <UploadView
+            key={marketplace}
+            marketplace={marketplace}
             stores={stores}
             storeId={storeId}
             setStoreId={setStoreId}
@@ -386,10 +427,15 @@ function FirstStoreDialog({ value, busy, onChange, onSubmit }) {
   );
 }
 
-function Dashboard({ report, loading }) {
+function Dashboard({ report, loading, marketplace }) {
   const totals = report?.totals ?? {};
   const products = report?.products ?? [];
+  const isTikTok = marketplace === "tiktok";
   const topProducts = useMemo(() => [...products].sort((a, b) => b.netProfit - a.netProfit).slice(0, 8), [products]);
+  const feeBreakdown = useMemo(() => (report?.feeBreakdown ?? []).map((item) => ({
+    ...item,
+    label: feeLabels[item.name] ?? item.name,
+  })), [report?.feeBreakdown]);
   const isYearReport = report?.range?.start !== report?.range?.end;
 
   if (loading) return <div className="empty-state">Memuat laporan...</div>;
@@ -397,20 +443,25 @@ function Dashboard({ report, loading }) {
   return (
     <section className="dashboard-grid">
       <div className="kpi-strip">
-        <Kpi title="Omzet" value={currency(totals.grossSales)} note={`${number(totals.quantity)} unit`} />
-        <Kpi title="Income Diterima" value={currency(totals.incomeReceived)} note="Dana dilepas Shopee" />
-        <Kpi title="Biaya Iklan" value={currency(totals.adSpend)} note={`ROAS ${Number(totals.roas ?? 0).toFixed(2)}x`} />
+        <Kpi title={isTikTok ? "Pendapatan Kotor" : "Omzet"} value={currency(totals.grossSales)} note={isTikTok ? "Sebelum biaya TikTok" : `${number(totals.quantity)} unit`} />
+        <Kpi title={isTikTok ? "Dana Diselesaikan" : "Income Diterima"} value={currency(totals.incomeReceived)} note={isTikTok ? "Settlement TikTok" : "Dana dilepas Shopee"} />
+        <Kpi title={isTikTok ? "Biaya TikTok" : "Biaya Iklan"} value={currency(isTikTok ? totals.fees : totals.adSpend)} note={isTikTok ? `${number(totals.quantity)} unit teralokasi` : `ROAS ${Number(totals.roas ?? 0).toFixed(2)}x`} />
         <Kpi title="Total Modal" value={currency(totals.cogs)} note="COGS dari SKU & modal" />
         <Kpi title="Profit Bersih" value={currency(totals.netProfit)} note={`Margin ${percent(totals.margin)}`} intent={totals.netProfit >= 0 ? "good" : "bad"} />
       </div>
 
-      <ReportActivity report={report} isYearReport={isYearReport} />
+      {isTikTok ? (
+        <>
+          <StatusPanel items={report?.statusStats ?? []} isYearReport={isYearReport} marketplace="tiktok" />
+          <ReconciliationPanel items={report?.reconciliation ?? []} isYearReport={isYearReport} />
+        </>
+      ) : <ReportActivity report={report} isYearReport={isYearReport} />}
 
       <div className="panel chart-panel wide">
         <div className="panel-head">
           <div>
-            <h2>Tren Penjualan</h2>
-            <p>Omzet, income diterima, iklan, dan profit bersih setelah modal.</p>
+            <h2>{isTikTok ? "Tren Pendapatan & Settlement" : "Tren Penjualan"}</h2>
+            <p>{isTikTok ? "Pendapatan kotor, dana diselesaikan, biaya, dan profit bersih." : "Omzet, income diterima, iklan, dan profit bersih setelah modal."}</p>
           </div>
         </div>
         <div className="chart-wrap">
@@ -427,8 +478,9 @@ function Dashboard({ report, loading }) {
               <YAxis tickFormatter={compact} tick={{ fontSize: 12 }} />
               <Tooltip formatter={(value) => currency(value)} />
               <Legend />
-              <Area type="monotone" dataKey="incomeReceived" name="Income" stroke="#0f766e" fill="url(#income)" strokeWidth={2} />
-              <Area type="monotone" dataKey="adSpend" name="Iklan" stroke="#d97706" fill="#fef3c7" strokeWidth={2} />
+              {isTikTok && <Area type="monotone" dataKey="grossSales" name="Pendapatan kotor" stroke="#0f766e" fill="url(#income)" strokeWidth={2} />}
+              <Area type="monotone" dataKey="incomeReceived" name={isTikTok ? "Settlement" : "Income"} stroke={isTikTok ? "#111827" : "#0f766e"} fill={isTikTok ? "#f3f4f6" : "url(#income)"} strokeWidth={2} />
+              <Area type="monotone" dataKey={isTikTok ? "fees" : "adSpend"} name={isTikTok ? "Biaya TikTok" : "Iklan"} stroke="#d97706" fill="#fef3c7" strokeWidth={2} />
               <Area type="monotone" dataKey="netProfit" name="Profit bersih" stroke="#2563eb" fill="#dbeafe" strokeWidth={2} />
             </AreaChart>
           </ResponsiveContainer>
@@ -438,18 +490,18 @@ function Dashboard({ report, loading }) {
       <div className="panel chart-panel">
         <div className="panel-head">
           <div>
-            <h2>Profit Produk Teratas</h2>
-            <p>Berdasarkan SKU dan modal yang sudah diisi.</p>
+            <h2>{isTikTok ? "Komponen Biaya TikTok" : "Profit Produk Teratas"}</h2>
+            <p>{isTikTok ? "Potongan yang membentuk selisih pendapatan dan settlement." : "Berdasarkan SKU dan modal yang sudah diisi."}</p>
           </div>
         </div>
         <div className="chart-wrap small">
           <ResponsiveContainer>
-            <BarChart data={topProducts}>
+            <BarChart data={isTikTok ? feeBreakdown : topProducts} layout={isTikTok ? "vertical" : "horizontal"}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-              <XAxis dataKey="sku" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={compact} tick={{ fontSize: 12 }} />
+              {isTikTok ? <XAxis type="number" tickFormatter={compact} tick={{ fontSize: 11 }} /> : <XAxis dataKey="sku" tick={{ fontSize: 11 }} />}
+              {isTikTok ? <YAxis type="category" dataKey="label" width={120} tick={{ fontSize: 11 }} /> : <YAxis tickFormatter={compact} tick={{ fontSize: 12 }} />}
               <Tooltip formatter={(value) => currency(value)} />
-              <Bar dataKey="netProfit" name="Profit" fill="#0f766e" radius={[4, 4, 0, 0]} />
+              <Bar dataKey={isTikTok ? "value" : "netProfit"} name={isTikTok ? "Biaya" : "Profit"} fill="#0f766e" radius={isTikTok ? [0, 4, 4, 0] : [4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -458,12 +510,13 @@ function Dashboard({ report, loading }) {
       <div className="panel wide-table">
         <div className="panel-head">
           <div>
-            <h2>Profit per Produk</h2>
+            <h2>{isTikTok ? "Profit per Seller SKU" : "Profit per Produk"}</h2>
             <p>{products.length ? `${products.length} produk terdeteksi dari upload.` : "Belum ada data untuk periode ini."}</p>
           </div>
         </div>
-        <ProductTable products={products} />
+        <ProductTable products={products} marketplace={marketplace} />
       </div>
+      {isTikTok && <UploadStatusPanel items={report?.imports ?? []} isYearReport={isYearReport} className="wide-table" />}
     </section>
   );
 }
@@ -471,7 +524,7 @@ function Dashboard({ report, loading }) {
 function ReportActivity({ report, isYearReport }) {
   return (
     <>
-      <StatusPanel items={report?.statusStats ?? []} isYearReport={isYearReport} />
+      <StatusPanel items={report?.statusStats ?? []} isYearReport={isYearReport} marketplace="shopee" />
       <UploadStatusPanel items={report?.imports ?? []} isYearReport={isYearReport} />
     </>
   );
@@ -494,11 +547,18 @@ function MonthTabs({ periods, activePeriod, onChange }) {
   );
 }
 
-function StatusPanel({ items, isYearReport = false }) {
+function StatusPanel({ items, isYearReport = false, marketplace = "shopee" }) {
   const periods = useMemo(() => uniquePeriods(items), [items]);
   const [activePeriod, setActivePeriod] = useState("");
   const selectedPeriod = periods.includes(activePeriod) ? activePeriod : periods[0] ?? "";
   const visibleItems = isYearReport && selectedPeriod ? items.filter((item) => item.period === selectedPeriod) : items;
+  const completedOrders = visibleItems
+    .filter((item) => String(item.status).toLowerCase() === "selesai")
+    .reduce((sum, item) => sum + Number(item.total_orders ?? 0), 0);
+  const canceledOrders = visibleItems
+    .filter((item) => String(item.status).toLowerCase() === "dibatalkan")
+    .reduce((sum, item) => sum + Number(item.total_orders ?? 0), 0);
+  const returnedUnits = visibleItems.reduce((sum, item) => sum + Number(item.returned_orders ?? 0), 0);
 
   useEffect(() => {
     if (isYearReport && periods.length && !periods.includes(activePeriod)) setActivePeriod(periods[0]);
@@ -508,37 +568,95 @@ function StatusPanel({ items, isYearReport = false }) {
       <div className="panel">
         <div className="panel-head">
           <div>
-            <h2>Status Transaksi Shopee</h2>
-            <p>Ringkasan dari file Shop Stats, bukan dasar cash profit.</p>
+            <h2>{marketplace === "tiktok" ? "Status Pesanan TikTok" : "Status Transaksi Shopee"}</h2>
+            <p>{marketplace === "tiktok" ? "Ringkasan order unik dari file Semua Pesanan." : "Ringkasan dari file Shop Stats, bukan dasar cash profit."}</p>
           </div>
         </div>
         {isYearReport && periods.length > 0 && (
           <MonthTabs periods={periods} activePeriod={selectedPeriod} onChange={setActivePeriod} />
         )}
-        <div className="status-list">
-          {visibleItems.length === 0 && <span className="muted">Belum ada status transaksi.</span>}
-          {visibleItems.map((item) => (
-            <div className="status-row" key={`${item.period}-${item.status}`}>
-              <div>
-                <strong>{item.status}</strong>
-                <span>{item.period}</span>
+        {marketplace === "tiktok" && visibleItems.length > 0 ? (
+          <div className="tiktok-status-grid">
+            <div><strong>{number(completedOrders)}</strong><span>Selesai</span></div>
+            <div><strong>{number(canceledOrders)}</strong><span>Dibatalkan</span></div>
+            <div><strong>{number(returnedUnits)}</strong><span>Unit return/cancel</span></div>
+          </div>
+        ) : (
+          <div className="status-list">
+            {visibleItems.length === 0 && <span className="muted">Belum ada status transaksi.</span>}
+            {visibleItems.map((item) => (
+              <div className="status-row" key={`${item.period}-${item.status}`}>
+                <div>
+                  <strong>{item.status}</strong>
+                  <span>{item.period}</span>
+                </div>
+                <div>
+                  <strong>{number(item.total_orders)}</strong>
+                  <span>pesanan</span>
+                </div>
+                <div>
+                  <strong>{currency(item.gross_sales)}</strong>
+                  <span>nilai status</span>
+                </div>
               </div>
-              <div>
-                <strong>{number(item.total_orders)}</strong>
-                <span>pesanan</span>
-              </div>
-              <div>
-                <strong>{currency(item.gross_sales)}</strong>
-                <span>nilai status</span>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
   );
 }
 
-function UploadStatusPanel({ items, isYearReport = false }) {
+function ReconciliationPanel({ items, isYearReport = false }) {
+  const periods = useMemo(() => uniquePeriods(items), [items]);
+  const [activePeriod, setActivePeriod] = useState("");
+  const selectedPeriod = periods.includes(activePeriod) ? activePeriod : periods[0] ?? "";
+  const visibleItems = isYearReport && selectedPeriod ? items.filter((item) => item.period === selectedPeriod) : items;
+  const totals = visibleItems.reduce((acc, item) => {
+    acc.incomeOrders += Number(item.incomeOrders ?? 0);
+    acc.matchedOrders += Number(item.matchedOrders ?? 0);
+    acc.unmatchedOrders += Number(item.unmatchedOrders ?? 0);
+    acc.unmatchedIncome += Number(item.unmatchedIncome ?? 0);
+    return acc;
+  }, { incomeOrders: 0, matchedOrders: 0, unmatchedOrders: 0, unmatchedIncome: 0 });
+  const progress = totals.incomeOrders ? Math.min(100, totals.matchedOrders / totals.incomeOrders * 100) : 0;
+
+  useEffect(() => {
+    if (isYearReport && periods.length && !periods.includes(activePeriod)) setActivePeriod(periods[0]);
+  }, [activePeriod, isYearReport, periods]);
+
+  return (
+    <div className="panel reconciliation-panel">
+      <div className="panel-head">
+        <div>
+          <h2>Rekonsiliasi Settlement</h2>
+          <p>Kecocokan Order ID antara Income dan Semua Pesanan.</p>
+        </div>
+      </div>
+      {isYearReport && periods.length > 0 && (
+        <MonthTabs periods={periods} activePeriod={selectedPeriod} onChange={setActivePeriod} />
+      )}
+      {totals.incomeOrders === 0 ? <span className="muted">Belum ada settlement untuk periode ini.</span> : (
+        <>
+          <div className="reconciliation-progress" aria-label={`${progress.toFixed(1)} persen settlement cocok`}>
+            <span style={{ width: `${progress}%` }} />
+          </div>
+          <div className="reconciliation-summary">
+            <div>
+              <strong>{number(totals.matchedOrders)} dari {number(totals.incomeOrders)}</strong>
+              <span>settlement cocok</span>
+            </div>
+            <div className={totals.unmatchedOrders ? "warning-text" : "positive"}>
+              <strong>{number(totals.unmatchedOrders)} pesanan perlu diperiksa</strong>
+              <span>{currency(totals.unmatchedIncome)} belum teralokasi ke SKU</span>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function UploadStatusPanel({ items, isYearReport = false, className = "" }) {
   const periods = useMemo(() => uniquePeriods(items), [items]);
   const [activePeriod, setActivePeriod] = useState("");
   const selectedPeriod = periods.includes(activePeriod) ? activePeriod : periods[0] ?? "";
@@ -549,7 +667,7 @@ function UploadStatusPanel({ items, isYearReport = false }) {
   }, [activePeriod, isYearReport, periods]);
 
   return (
-      <div className="panel">
+      <div className={`panel ${className}`.trim()}>
         <div className="panel-head">
           <div>
             <h2>Status Upload</h2>
@@ -565,7 +683,7 @@ function UploadStatusPanel({ items, isYearReport = false }) {
             <div className="history-row" key={`${item.period}-${item.kind}`}>
               <FileSpreadsheet size={17} />
               <div>
-                <strong>{item.kind.toUpperCase()}</strong>
+                <strong>{uploadKindLabels[item.kind] ?? item.kind.toUpperCase()}</strong>
                 <span>{item.filename}</span>
               </div>
               <em>{number(item.row_count)} row</em>
@@ -586,7 +704,8 @@ function Kpi({ title, value, note, intent }) {
   );
 }
 
-function ProductTable({ products }) {
+function ProductTable({ products, marketplace = "shopee" }) {
+  const isTikTok = marketplace === "tiktok";
   const [page, setPage] = useState(1);
   const sortedProducts = useMemo(() => (
     [...products].sort((a, b) => (
@@ -610,10 +729,10 @@ function ProductTable({ products }) {
           <thead>
             <tr>
               <th>Produk</th>
-              <th>SKU</th>
+              <th>{isTikTok ? "Seller SKU" : "SKU"}</th>
               <th>Qty</th>
-              <th>Income</th>
-              <th>Iklan</th>
+              <th>{isTikTok ? "Settlement" : "Income"}</th>
+              <th>{isTikTok ? "Biaya TikTok" : "Iklan"}</th>
               <th>Modal</th>
               <th>Profit Bersih</th>
               <th>Margin</th>
@@ -632,7 +751,7 @@ function ProductTable({ products }) {
                 <td>{item.sku || <span className="tag warn">Belum mapping</span>}</td>
                 <td>{number(item.quantity)}</td>
                 <td>{currency(item.incomeReceived)}</td>
-                <td>{currency(item.adSpend)}</td>
+                <td>{currency(isTikTok ? item.fees : item.adSpend)}</td>
                 <td>{currency(item.cogs)}</td>
                 <td className={item.netProfit >= 0 ? "positive" : "negative"}>{currency(item.netProfit)}</td>
                 <td>{percent(item.margin)}</td>
@@ -672,11 +791,13 @@ function Pagination({ page, totalPages, totalItems, pageSize, onPageChange }) {
   );
 }
 
-function UploadView({ stores, storeId, setStoreId, year, setYear, month, setMonth, onUploaded, onStoreCreated }) {
+function UploadView({ marketplace, stores, storeId, setStoreId, year, setYear, month, setMonth, onUploaded, onStoreCreated }) {
   const [files, setFiles] = useState({});
   const [newStoreName, setNewStoreName] = useState("");
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState("");
+  const isTikTok = marketplace === "tiktok";
+  const requiredFiles = isTikTok ? ["income", "orders"] : ["ads", "income", "stats"];
 
   async function createStore() {
     if (!newStoreName.trim()) return;
@@ -694,13 +815,16 @@ function UploadView({ stores, storeId, setStoreId, year, setYear, month, setMont
       form.append("storeId", storeId);
       form.append("year", year);
       form.append("month", month);
-      for (const key of ["ads", "income", "stats"]) form.append(key, files[key]);
-      const response = await fetch("/api/imports", { method: "POST", body: form });
+      for (const key of requiredFiles) form.append(key, files[key]);
+      const response = await fetch(isTikTok ? "/api/imports/tiktok" : "/api/imports", { method: "POST", body: form });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error);
       setFiles({});
       event.target.reset();
-      onUploaded(`Upload ${json.period} berhasil. Data lama periode tersebut sudah diganti.`);
+      const reconciliation = isTikTok
+        ? ` ${json.reconciliation.matchedOrders} dari ${json.reconciliation.incomeOrders} settlement cocok.`
+        : "";
+      onUploaded(`Upload ${json.period} berhasil. Data lama periode tersebut sudah diganti.${reconciliation}`);
     } catch (err) {
       setLocalError(err.message);
     } finally {
@@ -713,8 +837,8 @@ function UploadView({ stores, storeId, setStoreId, year, setYear, month, setMont
       <form className="panel upload-form" onSubmit={submit}>
         <div className="panel-head">
           <div>
-            <h2>Upload 3 File Bulanan</h2>
-            <p>Jika toko dan periode sudah ada, data lama akan diganti.</p>
+            <h2>{isTikTok ? "Upload 2 File TikTok Bulanan" : "Upload 3 File Shopee Bulanan"}</h2>
+            <p>Jika toko, marketplace, dan periode sudah ada, data lama akan diganti.</p>
           </div>
         </div>
         {localError && <div className="alert error">{localError}</div>}
@@ -744,11 +868,20 @@ function UploadView({ stores, storeId, setStoreId, year, setYear, month, setMont
           />
         </div>
 
-        <FileInput name="ads" title="File Iklan Shopee" accept=".csv,.xlsx,.xlxs,.xls" files={files} setFiles={setFiles} />
-        <FileInput name="income" title="File Income Dilepas" accept=".xlsx,.xlxs,.xls,.csv" files={files} setFiles={setFiles} />
-        <FileInput name="stats" title="File Shopee Shop Stats" accept=".xlsx,.xlxs,.xls,.csv" files={files} setFiles={setFiles} />
+        {isTikTok ? (
+          <>
+            <FileInput name="income" title="File Income / Settlement TikTok" accept=".xlsx,.xls" files={files} setFiles={setFiles} />
+            <FileInput name="orders" title="File Semua Pesanan TikTok" accept=".xlsx,.xls" files={files} setFiles={setFiles} />
+          </>
+        ) : (
+          <>
+            <FileInput name="ads" title="File Iklan Shopee" accept=".csv,.xlsx,.xlxs,.xls" files={files} setFiles={setFiles} />
+            <FileInput name="income" title="File Income Dilepas" accept=".xlsx,.xlxs,.xls,.csv" files={files} setFiles={setFiles} />
+            <FileInput name="stats" title="File Shopee Shop Stats" accept=".xlsx,.xlxs,.xls,.csv" files={files} setFiles={setFiles} />
+          </>
+        )}
 
-        <button className="primary-button" disabled={busy || !files.ads || !files.income || !files.stats}>
+        <button className="primary-button" disabled={busy || requiredFiles.some((key) => !files[key])}>
           <Upload size={18} /> {busy ? "Mengupload..." : "Upload dan Replace Data"}
         </button>
       </form>
@@ -765,9 +898,19 @@ function UploadView({ stores, storeId, setStoreId, year, setYear, month, setMont
           <button className="icon-button" onClick={createStore} title="Tambah toko"><Plus size={18} /></button>
         </div>
         <div className="tip-list">
-          <p><CheckCircle2 size={16} /> File iklan biasanya CSV dari Shopee Ads.</p>
-          <p><CheckCircle2 size={16} /> Income dan shop stats bisa XLSX/XLS/CSV.</p>
-          <p><CheckCircle2 size={16} /> SKU dan modal diisi setelah produk terdeteksi.</p>
+          {isTikTok ? (
+            <>
+              <p><CheckCircle2 size={16} /> Income dibaca dari sheet Detail pesanan.</p>
+              <p><CheckCircle2 size={16} /> Semua Pesanan dipakai untuk status dan Seller SKU.</p>
+              <p><CheckCircle2 size={16} /> Harga modal mengikuti SKU yang sama dengan Shopee.</p>
+            </>
+          ) : (
+            <>
+              <p><CheckCircle2 size={16} /> File iklan biasanya CSV dari Shopee Ads.</p>
+              <p><CheckCircle2 size={16} /> Income dan shop stats bisa XLSX/XLS/CSV.</p>
+              <p><CheckCircle2 size={16} /> SKU dan modal diisi setelah produk terdeteksi.</p>
+            </>
+          )}
         </div>
       </div>
     </section>
@@ -900,7 +1043,7 @@ function SkuView({ mappings, storeId, onSaved }) {
         <table>
           <thead>
             <tr>
-              <th>ID Produk Shopee</th>
+              <th>ID Produk / Sumber</th>
               <th>Nama Produk</th>
               <th>SKU Saya</th>
               <th>Harga Modal / Unit</th>

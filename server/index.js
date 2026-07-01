@@ -7,6 +7,7 @@ import multer from "multer";
 import { all, dbKind, get, migrate, run, transaction } from "./db.js";
 import { parseShopeeFile } from "./parser.js";
 import { buildReport, periodFrom } from "./reporting.js";
+import { parseTikTokFiles } from "./tiktok-parser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -124,17 +125,17 @@ app.post("/api/imports", upload.fields([
 
   await transaction(async (tx) => {
     for (const table of ["imports", "product_sales", "ad_stats", "order_status_stats", "raw_rows"]) {
-      await tx.run(`DELETE FROM ${table} WHERE store_id = ? AND period = ?`, [storeId, period]);
+      await tx.run(`DELETE FROM ${table} WHERE store_id = ? AND marketplace = 'shopee' AND period = ?`, [storeId, period]);
     }
 
     for (const [kind, payload] of Object.entries(parsed)) {
       await tx.run(
-        "INSERT INTO imports (store_id, period, kind, filename, row_count) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO imports (store_id, marketplace, period, kind, filename, row_count) VALUES (?, 'shopee', ?, ?, ?, ?)",
         [storeId, period, kind, files[kind].originalname, payload.rows.length],
       );
       for (const row of payload.rows) {
         await tx.run(
-          "INSERT INTO raw_rows (store_id, period, kind, row_json) VALUES (?, ?, ?, ?)",
+          "INSERT INTO raw_rows (store_id, marketplace, period, kind, row_json) VALUES (?, 'shopee', ?, ?, ?)",
           [storeId, period, kind, JSON.stringify(row)],
         );
       }
@@ -143,8 +144,8 @@ app.post("/api/imports", upload.fields([
     for (const item of salesProducts) {
       await tx.run(
         `INSERT INTO product_sales
-          (store_id, period, product_id, product_name, quantity, gross_sales, income_received, fees, raw_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (store_id, marketplace, period, product_id, product_name, quantity, gross_sales, income_received, fees, raw_json)
+        VALUES (?, 'shopee', ?, ?, ?, ?, ?, ?, ?, ?)`,
         [storeId, period, item.productId, item.productName, item.quantity, item.grossSales, item.incomeReceived, item.fees, JSON.stringify(item.rawRows)],
       );
       await tx.run(
@@ -160,8 +161,8 @@ app.post("/api/imports", upload.fields([
     for (const item of adProducts) {
       await tx.run(
         `INSERT INTO ad_stats
-          (store_id, period, product_id, product_name, ad_spend, impressions, clicks, orders, ad_sales, raw_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (store_id, marketplace, period, product_id, product_name, ad_spend, impressions, clicks, orders, ad_sales, raw_json)
+        VALUES (?, 'shopee', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [storeId, period, item.productId, item.productName, item.adSpend, item.impressions, item.clicks, item.orders, item.adSales, JSON.stringify(item.rawRows)],
       );
       await tx.run(
@@ -177,8 +178,8 @@ app.post("/api/imports", upload.fields([
     for (const item of parsed.stats.statusRows ?? []) {
       await tx.run(
         `INSERT INTO order_status_stats
-          (store_id, period, status, gross_sales, total_orders, canceled_orders, returned_orders, buyers, visitors, raw_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (store_id, marketplace, period, status, gross_sales, total_orders, canceled_orders, returned_orders, buyers, visitors, raw_json)
+        VALUES (?, 'shopee', ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(store_id, period, status) DO UPDATE SET
           gross_sales = excluded.gross_sales,
           total_orders = excluded.total_orders,
@@ -220,13 +221,173 @@ app.post("/api/imports", upload.fields([
   });
 }));
 
+app.post("/api/imports/tiktok", upload.fields([
+  { name: "income", maxCount: 1 },
+  { name: "orders", maxCount: 1 },
+]), asyncRoute(async (req, res) => {
+  const storeId = Number(req.body.storeId);
+  const period = periodFrom(req.body.year, req.body.month);
+  if (!storeId) return res.status(400).json({ error: "Toko wajib dipilih." });
+  const store = await get("SELECT * FROM stores WHERE id = ?", [storeId]);
+  if (!store) return res.status(404).json({ error: "Toko tidak ditemukan." });
+
+  const files = {
+    income: requireFile(req.files, "income"),
+    orders: requireFile(req.files, "orders"),
+  };
+  const parsed = parseTikTokFiles(files.income, files.orders);
+  const { products, statusRows, summary } = parsed.reconciled;
+
+  await transaction(async (tx) => {
+    for (const table of ["imports", "product_sales", "order_status_stats", "raw_rows"]) {
+      await tx.run(`DELETE FROM ${table} WHERE store_id = ? AND marketplace = 'tiktok' AND period = ?`, [storeId, period]);
+    }
+    await tx.run(
+      "DELETE FROM marketplace_summaries WHERE store_id = ? AND marketplace = 'tiktok' AND period = ?",
+      [storeId, period],
+    );
+
+    const uploadKinds = [
+      ["tiktok_income", files.income, parsed.income.rows],
+      ["tiktok_orders", files.orders, parsed.orders.rows],
+    ];
+    for (const [kind, file, rows] of uploadKinds) {
+      await tx.run(
+        `INSERT INTO imports (store_id, marketplace, period, kind, filename, row_count)
+        VALUES (?, 'tiktok', ?, ?, ?, ?)`,
+        [storeId, period, kind, file.originalname, rows.length],
+      );
+      for (const row of rows) {
+        await tx.run(
+          `INSERT INTO raw_rows (store_id, marketplace, period, kind, row_json)
+          VALUES (?, 'tiktok', ?, ?, ?)`,
+          [storeId, period, kind, JSON.stringify(row)],
+        );
+      }
+    }
+
+    for (const item of products) {
+      await tx.run(
+        `INSERT INTO product_sales
+          (store_id, marketplace, period, product_id, seller_sku, product_name, quantity, gross_sales, income_received, fees, raw_json)
+        VALUES (?, 'tiktok', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          storeId,
+          period,
+          item.productId,
+          item.sellerSku,
+          item.productName,
+          item.quantity,
+          item.grossSales,
+          item.incomeReceived,
+          item.fees,
+          JSON.stringify(item.rawRows),
+        ],
+      );
+      const existingMapping = await tx.get(
+        "SELECT id FROM product_mappings WHERE store_id = ? AND LOWER(sku) = LOWER(?)",
+        [storeId, item.sellerSku],
+      );
+      if (!existingMapping) {
+        await tx.run(
+          `INSERT INTO product_mappings (store_id, product_id, product_name, sku)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(store_id, product_id) DO UPDATE SET
+            product_name = excluded.product_name,
+            sku = excluded.sku,
+            updated_at = CURRENT_TIMESTAMP`,
+          [storeId, item.productId, item.productName, item.sellerSku],
+        );
+      }
+    }
+
+    for (const item of statusRows) {
+      const statusKey = `tiktok:${item.status}`;
+      await tx.run(
+        `INSERT INTO order_status_stats
+          (store_id, marketplace, period, status, gross_sales, total_orders, canceled_orders, returned_orders, buyers, visitors, raw_json)
+        VALUES (?, 'tiktok', ?, ?, ?, ?, ?, ?, 0, 0, ?)
+        ON CONFLICT(store_id, period, status) DO UPDATE SET
+          marketplace = excluded.marketplace,
+          gross_sales = excluded.gross_sales,
+          total_orders = excluded.total_orders,
+          canceled_orders = excluded.canceled_orders,
+          returned_orders = excluded.returned_orders,
+          raw_json = excluded.raw_json`,
+        [
+          storeId,
+          period,
+          statusKey,
+          item.grossSales,
+          item.totalOrders,
+          item.status.toLowerCase() === "dibatalkan" ? item.totalOrders : 0,
+          item.returnedUnits,
+          JSON.stringify(item),
+        ],
+      );
+    }
+
+    await tx.run(
+      `INSERT INTO marketplace_summaries
+        (store_id, marketplace, period, gross_sales, income_received, fees, income_orders,
+          matched_orders, unmatched_orders, unmatched_income, total_orders, completed_orders,
+          canceled_orders, returned_units, fee_breakdown_json)
+      VALUES (?, 'tiktok', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(store_id, marketplace, period) DO UPDATE SET
+        gross_sales = excluded.gross_sales,
+        income_received = excluded.income_received,
+        fees = excluded.fees,
+        income_orders = excluded.income_orders,
+        matched_orders = excluded.matched_orders,
+        unmatched_orders = excluded.unmatched_orders,
+        unmatched_income = excluded.unmatched_income,
+        total_orders = excluded.total_orders,
+        completed_orders = excluded.completed_orders,
+        canceled_orders = excluded.canceled_orders,
+        returned_units = excluded.returned_units,
+        fee_breakdown_json = excluded.fee_breakdown_json`,
+      [
+        storeId,
+        period,
+        summary.grossSales,
+        summary.incomeReceived,
+        summary.fees,
+        summary.incomeOrders,
+        summary.matchedOrders,
+        summary.unmatchedOrders,
+        summary.unmatchedIncome,
+        summary.totalOrders,
+        summary.completedOrders,
+        summary.canceledOrders,
+        summary.returnedUnits,
+        JSON.stringify(summary.feeBreakdown),
+      ],
+    );
+  });
+
+  res.json({
+    ok: true,
+    marketplace: "tiktok",
+    storeId,
+    period,
+    rows: { income: parsed.income.rows.length, orders: parsed.orders.rows.length },
+    reconciliation: {
+      incomeOrders: summary.incomeOrders,
+      matchedOrders: summary.matchedOrders,
+      unmatchedOrders: summary.unmatchedOrders,
+    },
+  });
+}));
+
 app.get("/api/report", asyncRoute(async (req, res) => {
   const storeId = Number(req.query.storeId);
   if (!storeId) return res.status(400).json({ error: "storeId wajib diisi." });
+  const marketplace = req.query.marketplace === "tiktok" ? "tiktok" : "shopee";
   const report = await buildReport({
     storeId,
     year: req.query.year ?? new Date().getFullYear(),
     month: req.query.month ?? "all",
+    marketplace,
   });
   res.json(report);
 }));

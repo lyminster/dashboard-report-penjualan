@@ -18,7 +18,8 @@ export function periodRange({ year, month }) {
   return { start: `${y}-01`, end: `${y}-12` };
 }
 
-export async function buildReport({ storeId, year, month }) {
+export async function buildReport({ storeId, year, month, marketplace = "shopee" }) {
+  if (marketplace === "tiktok") return buildTikTokReport({ storeId, year, month });
   const range = periodRange({ year, month });
   const rows = await all(
     `SELECT
@@ -37,11 +38,13 @@ export async function buildReport({ storeId, year, month }) {
       COALESCE(pm.cost_price, 0) AS cost_price
     FROM product_sales ps
     FULL OUTER JOIN ad_stats ads
-      ON ads.store_id = ps.store_id AND ads.period = ps.period AND ads.product_id = ps.product_id
+      ON ads.store_id = ps.store_id AND ads.marketplace = ps.marketplace
+      AND ads.period = ps.period AND ads.product_id = ps.product_id
     LEFT JOIN product_mappings pm
       ON pm.store_id = COALESCE(ps.store_id, ads.store_id)
       AND pm.product_id = COALESCE(ps.product_id, ads.product_id)
     WHERE COALESCE(ps.store_id, ads.store_id) = ?
+      AND COALESCE(ps.marketplace, ads.marketplace) = 'shopee'
       AND COALESCE(ps.period, ads.period) BETWEEN ? AND ?
     GROUP BY COALESCE(ps.product_id, ads.product_id), COALESCE(ps.product_name, ads.product_name), pm.sku, pm.cost_price
     ORDER BY gross_sales DESC`,
@@ -50,14 +53,14 @@ export async function buildReport({ storeId, year, month }) {
     const sales = await all(
       `SELECT product_id, product_name,
         SUM(quantity) quantity, SUM(gross_sales) gross_sales, SUM(income_received) income_received, SUM(fees) fees
-      FROM product_sales WHERE store_id = ? AND period BETWEEN ? AND ?
+      FROM product_sales WHERE store_id = ? AND marketplace = 'shopee' AND period BETWEEN ? AND ?
       GROUP BY product_id, product_name`,
       [storeId, range.start, range.end],
     );
     const ads = await all(
       `SELECT product_id, product_name,
         SUM(ad_spend) ad_spend, SUM(impressions) impressions, SUM(clicks) clicks, SUM(orders) ad_orders, SUM(ad_sales) ad_sales
-      FROM ad_stats WHERE store_id = ? AND period BETWEEN ? AND ?
+      FROM ad_stats WHERE store_id = ? AND marketplace = 'shopee' AND period BETWEEN ? AND ?
       GROUP BY product_id, product_name`,
       [storeId, range.start, range.end],
     );
@@ -167,7 +170,7 @@ export async function buildReport({ storeId, year, month }) {
     FROM product_sales ps
     LEFT JOIN product_mappings pm
       ON pm.store_id = ps.store_id AND pm.product_id = ps.product_id
-    WHERE ps.store_id = ? AND period BETWEEN ? AND ?
+    WHERE ps.store_id = ? AND ps.marketplace = 'shopee' AND period BETWEEN ? AND ?
     GROUP BY period
     ORDER BY period`,
     [storeId, range.start, range.end],
@@ -176,7 +179,7 @@ export async function buildReport({ storeId, year, month }) {
   const monthlyAds = await all(
     `SELECT period, SUM(ad_spend) ad_spend, SUM(ad_sales) ad_sales
     FROM ad_stats
-    WHERE store_id = ? AND period BETWEEN ? AND ?
+    WHERE store_id = ? AND marketplace = 'shopee' AND period BETWEEN ? AND ?
     GROUP BY period
     ORDER BY period`,
     [storeId, range.start, range.end],
@@ -201,18 +204,189 @@ export async function buildReport({ storeId, year, month }) {
   });
 
   const imports = await all(
-    "SELECT period, kind, filename, row_count, uploaded_at FROM imports WHERE store_id = ? AND period BETWEEN ? AND ? ORDER BY period DESC, kind",
+    "SELECT period, kind, filename, row_count, uploaded_at FROM imports WHERE store_id = ? AND marketplace = 'shopee' AND period BETWEEN ? AND ? ORDER BY period DESC, kind",
     [storeId, range.start, range.end],
   );
 
-  const statusStats = await all(
+  const statusRows = await all(
     `SELECT period, status, gross_sales, total_orders, canceled_orders, returned_orders, buyers, visitors
     FROM order_status_stats
-    WHERE store_id = ? AND period BETWEEN ? AND ?
+    WHERE store_id = ? AND marketplace = 'shopee' AND period BETWEEN ? AND ?
     ORDER BY period, status`,
     [storeId, range.start, range.end],
   );
+  const statusStats = statusRows.map((row) => ({
+    ...row,
+    status: String(row.status).replace(/^tiktok:/i, ""),
+  }));
 
   const store = await get("SELECT * FROM stores WHERE id = ?", [storeId]);
-  return { store, range, totals, products, trend, imports, statusStats };
+  return { marketplace: "shopee", store, range, totals, products, trend, imports, statusStats };
+}
+
+async function buildTikTokReport({ storeId, year, month }) {
+  const range = periodRange({ year, month });
+  const rows = await all(
+    `SELECT
+      ps.product_id,
+      ps.product_name,
+      ps.seller_sku,
+      SUM(ps.quantity) quantity,
+      SUM(ps.gross_sales) gross_sales,
+      SUM(ps.income_received) income_received,
+      SUM(ps.fees) fees,
+      COALESCE(MAX(pm.cost_price), 0) cost_price
+    FROM product_sales ps
+    LEFT JOIN product_mappings pm
+      ON pm.store_id = ps.store_id AND LOWER(pm.sku) = LOWER(ps.seller_sku)
+    WHERE ps.store_id = ? AND ps.marketplace = 'tiktok' AND ps.period BETWEEN ? AND ?
+    GROUP BY ps.product_id, ps.product_name, ps.seller_sku
+    ORDER BY quantity DESC, income_received DESC`,
+    [storeId, range.start, range.end],
+  );
+
+  const products = rows.map((row) => {
+    const quantity = Number(row.quantity ?? 0);
+    const costPrice = Number(row.cost_price ?? 0);
+    const cogs = quantity * costPrice;
+    const incomeReceived = Number(row.income_received ?? 0);
+    const netProfit = incomeReceived - cogs;
+    return {
+      productId: row.product_id,
+      productName: row.product_name,
+      sku: row.seller_sku,
+      quantity,
+      grossSales: Number(row.gross_sales ?? 0),
+      incomeReceived,
+      fees: Number(row.fees ?? 0),
+      adSpend: 0,
+      costPrice,
+      cogs,
+      netProfit,
+      margin: incomeReceived ? netProfit / incomeReceived : 0,
+    };
+  });
+
+  const summaryRows = await all(
+    `SELECT * FROM marketplace_summaries
+    WHERE store_id = ? AND marketplace = 'tiktok' AND period BETWEEN ? AND ?
+    ORDER BY period`,
+    [storeId, range.start, range.end],
+  );
+  const summaryTotals = summaryRows.reduce((acc, row) => {
+    for (const key of [
+      "gross_sales", "income_received", "fees", "income_orders", "matched_orders",
+      "unmatched_orders", "unmatched_income", "total_orders", "completed_orders",
+      "canceled_orders", "returned_units",
+    ]) acc[key] += Number(row[key] ?? 0);
+    const feeBreakdown = JSON.parse(row.fee_breakdown_json || "{}");
+    for (const [name, value] of Object.entries(feeBreakdown)) {
+      acc.feeBreakdown[name] = (acc.feeBreakdown[name] ?? 0) + Number(value ?? 0);
+    }
+    return acc;
+  }, {
+    gross_sales: 0,
+    income_received: 0,
+    fees: 0,
+    income_orders: 0,
+    matched_orders: 0,
+    unmatched_orders: 0,
+    unmatched_income: 0,
+    total_orders: 0,
+    completed_orders: 0,
+    canceled_orders: 0,
+    returned_units: 0,
+    feeBreakdown: {},
+  });
+  const productTotals = products.reduce((acc, product) => {
+    acc.quantity += product.quantity;
+    acc.cogs += product.cogs;
+    acc.allocatedIncome += product.incomeReceived;
+    return acc;
+  }, { quantity: 0, cogs: 0, allocatedIncome: 0 });
+  const netProfit = summaryTotals.income_received - productTotals.cogs;
+  const totals = {
+    quantity: productTotals.quantity,
+    grossSales: summaryTotals.gross_sales,
+    incomeReceived: summaryTotals.income_received,
+    fees: summaryTotals.fees,
+    adSpend: 0,
+    cogs: productTotals.cogs,
+    netProfit,
+    margin: summaryTotals.income_received ? netProfit / summaryTotals.income_received : 0,
+    allocatedIncome: productTotals.allocatedIncome,
+    unmatchedIncome: summaryTotals.unmatched_income,
+  };
+
+  const cogsRows = await all(
+    `SELECT ps.period, SUM(ps.quantity * COALESCE(pm.cost_price, 0)) cogs
+    FROM product_sales ps
+    LEFT JOIN product_mappings pm
+      ON pm.store_id = ps.store_id AND LOWER(pm.sku) = LOWER(ps.seller_sku)
+    WHERE ps.store_id = ? AND ps.marketplace = 'tiktok' AND ps.period BETWEEN ? AND ?
+    GROUP BY ps.period`,
+    [storeId, range.start, range.end],
+  );
+  const cogsByPeriod = new Map(cogsRows.map((row) => [row.period, Number(row.cogs ?? 0)]));
+  const trend = summaryRows.map((row) => {
+    const cogs = cogsByPeriod.get(row.period) ?? 0;
+    const incomeReceived = Number(row.income_received ?? 0);
+    return {
+      period: row.period,
+      grossSales: Number(row.gross_sales ?? 0),
+      incomeReceived,
+      fees: Number(row.fees ?? 0),
+      cogs,
+      netProfit: incomeReceived - cogs,
+    };
+  });
+
+  const imports = await all(
+    `SELECT period, kind, filename, row_count, uploaded_at FROM imports
+    WHERE store_id = ? AND marketplace = 'tiktok' AND period BETWEEN ? AND ?
+    ORDER BY period DESC, kind`,
+    [storeId, range.start, range.end],
+  );
+  const tiktokStatusRows = await all(
+    `SELECT period, status, gross_sales, total_orders, canceled_orders, returned_orders, buyers, visitors
+    FROM order_status_stats
+    WHERE store_id = ? AND marketplace = 'tiktok' AND period BETWEEN ? AND ?
+    ORDER BY period, status`,
+    [storeId, range.start, range.end],
+  );
+  const statusStats = tiktokStatusRows.map((row) => ({
+    ...row,
+    status: String(row.status).replace(/^tiktok:/i, ""),
+  }));
+  const reconciliation = summaryRows.map((row) => ({
+    period: row.period,
+    incomeOrders: Number(row.income_orders ?? 0),
+    matchedOrders: Number(row.matched_orders ?? 0),
+    unmatchedOrders: Number(row.unmatched_orders ?? 0),
+    unmatchedIncome: Number(row.unmatched_income ?? 0),
+  }));
+  const feeBreakdown = Object.entries(summaryTotals.feeBreakdown)
+    .map(([name, value]) => ({ name, value }))
+    .filter((item) => item.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const store = await get("SELECT * FROM stores WHERE id = ?", [storeId]);
+
+  return {
+    marketplace: "tiktok",
+    store,
+    range,
+    totals,
+    products,
+    trend,
+    imports,
+    statusStats,
+    reconciliation,
+    feeBreakdown,
+    orderSummary: {
+      totalOrders: summaryTotals.total_orders,
+      completedOrders: summaryTotals.completed_orders,
+      canceledOrders: summaryTotals.canceled_orders,
+      returnedUnits: summaryTotals.returned_units,
+    },
+  };
 }

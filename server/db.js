@@ -32,6 +32,7 @@ const statements = [
   `CREATE TABLE IF NOT EXISTS imports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     store_id INTEGER NOT NULL,
+    marketplace TEXT NOT NULL DEFAULT 'shopee',
     period TEXT NOT NULL,
     kind TEXT NOT NULL,
     filename TEXT NOT NULL,
@@ -54,8 +55,10 @@ const statements = [
   `CREATE TABLE IF NOT EXISTS product_sales (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     store_id INTEGER NOT NULL,
+    marketplace TEXT NOT NULL DEFAULT 'shopee',
     period TEXT NOT NULL,
     product_id TEXT NOT NULL,
+    seller_sku TEXT,
     product_name TEXT,
     quantity INTEGER NOT NULL DEFAULT 0,
     gross_sales REAL NOT NULL DEFAULT 0,
@@ -67,6 +70,7 @@ const statements = [
   `CREATE TABLE IF NOT EXISTS ad_stats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     store_id INTEGER NOT NULL,
+    marketplace TEXT NOT NULL DEFAULT 'shopee',
     period TEXT NOT NULL,
     product_id TEXT NOT NULL,
     product_name TEXT,
@@ -81,6 +85,7 @@ const statements = [
   `CREATE TABLE IF NOT EXISTS order_status_stats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     store_id INTEGER NOT NULL,
+    marketplace TEXT NOT NULL DEFAULT 'shopee',
     period TEXT NOT NULL,
     status TEXT NOT NULL,
     gross_sales REAL NOT NULL DEFAULT 0,
@@ -96,11 +101,52 @@ const statements = [
   `CREATE TABLE IF NOT EXISTS raw_rows (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     store_id INTEGER NOT NULL,
+    marketplace TEXT NOT NULL DEFAULT 'shopee',
     period TEXT NOT NULL,
     kind TEXT NOT NULL,
     row_json TEXT NOT NULL,
     FOREIGN KEY(store_id) REFERENCES stores(id) ON DELETE CASCADE
   )`,
+  `CREATE TABLE IF NOT EXISTS marketplace_summaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    marketplace TEXT NOT NULL,
+    period TEXT NOT NULL,
+    gross_sales REAL NOT NULL DEFAULT 0,
+    income_received REAL NOT NULL DEFAULT 0,
+    fees REAL NOT NULL DEFAULT 0,
+    income_orders INTEGER NOT NULL DEFAULT 0,
+    matched_orders INTEGER NOT NULL DEFAULT 0,
+    unmatched_orders INTEGER NOT NULL DEFAULT 0,
+    unmatched_income REAL NOT NULL DEFAULT 0,
+    total_orders INTEGER NOT NULL DEFAULT 0,
+    completed_orders INTEGER NOT NULL DEFAULT 0,
+    canceled_orders INTEGER NOT NULL DEFAULT 0,
+    returned_units INTEGER NOT NULL DEFAULT 0,
+    fee_breakdown_json TEXT,
+    UNIQUE(store_id, marketplace, period),
+    FOREIGN KEY(store_id) REFERENCES stores(id) ON DELETE CASCADE
+  )`,
+];
+
+const requiredColumns = [
+  ["imports", "marketplace", "TEXT NOT NULL DEFAULT 'shopee'"],
+  ["product_sales", "marketplace", "TEXT NOT NULL DEFAULT 'shopee'"],
+  ["product_sales", "seller_sku", "TEXT"],
+  ["ad_stats", "marketplace", "TEXT NOT NULL DEFAULT 'shopee'"],
+  ["order_status_stats", "marketplace", "TEXT NOT NULL DEFAULT 'shopee'"],
+  ["raw_rows", "marketplace", "TEXT NOT NULL DEFAULT 'shopee'"],
+];
+
+const indexStatements = [
+  `CREATE INDEX IF NOT EXISTS idx_product_sales_report
+    ON product_sales(store_id, marketplace, period)`,
+  `CREATE INDEX IF NOT EXISTS idx_imports_report
+    ON imports(store_id, marketplace, period)`,
+  `CREATE INDEX IF NOT EXISTS idx_status_report
+    ON order_status_stats(store_id, marketplace, period)`,
+  `CREATE INDEX IF NOT EXISTS idx_raw_rows_period
+    ON raw_rows(store_id, marketplace, period)`,
 ];
 
 function toPgDDL(sql) {
@@ -120,9 +166,20 @@ export async function migrate() {
     for (const sql of statements) {
       await pool.query(toPgDDL(sql));
     }
+    for (const [table, column, definition] of requiredColumns) {
+      await pool.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
+    }
+    for (const sql of indexStatements) await pool.query(sql);
     return;
   }
   for (const sql of statements) sqlite.exec(sql);
+  for (const [table, column, definition] of requiredColumns) {
+    const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all();
+    if (!columns.some((item) => item.name === column)) {
+      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
+  for (const sql of indexStatements) sqlite.exec(sql);
 }
 
 export async function all(sql, params = []) {
