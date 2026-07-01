@@ -337,6 +337,57 @@ input {
   gap: 16px;
 }
 
+.annual-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.annual-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.annual-chart-panel,
+.annual-table-panel {
+  min-width: 0;
+}
+
+.annual-chart {
+  height: 330px;
+}
+
+.annual-table {
+  min-width: 1080px;
+}
+
+.annual-table .annual-total-cell,
+.annual-table .grand-total {
+  font-weight: 800;
+}
+
+.annual-table tfoot td {
+  border-top: 2px solid #cbd5e1;
+  border-bottom: 0;
+  background: #f8fafc;
+  font-weight: 700;
+}
+
+.annual-table tfoot .grand-total {
+  font-size: 15px;
+}
+
+.annual-issues {
+  display: grid;
+  gap: 4px;
+  min-width: 190px;
+}
+
+.annual-issues > span:not(.tag) {
+  color: #92400e;
+  font-size: 11px;
+}
+
 .kpi-strip {
   grid-column: 1 / -1;
   display: grid;
@@ -500,6 +551,11 @@ td span,
 .tag.warn {
   color: #92400e;
   background: #fef3c7;
+}
+
+.tag.complete {
+  color: #065f46;
+  background: #ecfdf5;
 }
 
 .empty-cell,
@@ -926,7 +982,7 @@ td span,
   }
 
   .nav-list {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
   }
 
   .nav-list button {
@@ -941,7 +997,8 @@ td span,
 
   .dashboard-grid,
   .upload-layout,
-  .kpi-strip {
+  .kpi-strip,
+  .annual-kpi-strip {
     grid-template-columns: 1fr;
   }
 

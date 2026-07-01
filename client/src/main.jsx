@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import {
   BarChart3,
   CalendarDays,
+  CalendarRange,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -28,6 +29,7 @@ import {
   BarChart,
   CartesianGrid,
   Legend,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -212,6 +214,7 @@ function App() {
   const [year, setYear] = useState("2026");
   const [month, setMonth] = useState("1");
   const [report, setReport] = useState(null);
+  const [annualReport, setAnnualReport] = useState(null);
   const [mappings, setMappings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
@@ -251,6 +254,18 @@ function App() {
     }
   }
 
+  async function refreshAnnual() {
+    setLoading(true);
+    setError("");
+    try {
+      setAnnualReport(await api.get(`/annual-summary?year=${year}`));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function createFirstStore(event) {
     event.preventDefault();
     const name = firstStoreName.trim();
@@ -280,13 +295,21 @@ function App() {
   }, []);
 
   useEffect(() => {
-    refresh();
-  }, [storeId, year, month, marketplace]);
+    if (activeView === "annual") refreshAnnual();
+    else refresh();
+  }, [activeView, storeId, year, month, marketplace]);
 
   const selectedStore = stores.find((store) => String(store.id) === String(storeId));
   const currentLabel = month === "all"
     ? `Full Tahun ${year}`
     : `${months.find(([value]) => value === month)?.[1]} ${year}`;
+  const pageTitle = activeView === "annual"
+    ? "Laporan Tahunan Semua Toko"
+    : activeView === "dashboard"
+      ? (marketplace === "tiktok" ? "Dashboard TikTok Shop" : "Dashboard Shopee")
+      : activeView === "upload"
+        ? `Upload Data ${marketplace === "tiktok" ? "TikTok Shop" : "Shopee"}`
+        : "Mapping SKU & Harga Modal";
 
   return (
     <div className="app-shell">
@@ -324,6 +347,9 @@ function App() {
           <button className={activeView === "sku" ? "active" : ""} onClick={() => setActiveView("sku")}>
             <PackageSearch size={18} /> SKU & Modal
           </button>
+          <button className={activeView === "annual" ? "active" : ""} onClick={() => setActiveView("annual")}>
+            <CalendarRange size={18} /> Laporan Tahunan
+          </button>
         </nav>
         <div className="sidebar-foot">
           <Database size={16} />
@@ -334,25 +360,29 @@ function App() {
       <main className="workspace">
         <header className="topbar">
           <div>
-            <h1>{activeView === "dashboard" ? (marketplace === "tiktok" ? "Dashboard TikTok Shop" : "Dashboard Shopee") : activeView === "upload" ? `Upload Data ${marketplace === "tiktok" ? "TikTok Shop" : "Shopee"}` : "Mapping SKU & Harga Modal"}</h1>
-            <p>{selectedStore?.name ?? "Toko"} / {currentLabel}</p>
+            <h1>{pageTitle}</h1>
+            <p>{activeView === "annual" ? `Semua toko / ${year}` : `${selectedStore?.name ?? "Toko"} / ${currentLabel}`}</p>
           </div>
           <div className="toolbar">
-            <SelectControl
-              icon={<Store size={16} />}
-              value={storeId}
-              onChange={setStoreId}
-              disabled={stores.length === 0}
-              ariaLabel="Pilih toko"
-              options={stores.map((store) => ({ value: String(store.id), label: store.name }))}
-            />
-            <SelectControl
-              icon={<CalendarDays size={16} />}
-              value={month}
-              onChange={setMonth}
-              ariaLabel="Pilih bulan laporan"
-              options={reportMonthOptions}
-            />
+            {activeView !== "annual" && (
+              <>
+                <SelectControl
+                  icon={<Store size={16} />}
+                  value={storeId}
+                  onChange={setStoreId}
+                  disabled={stores.length === 0}
+                  ariaLabel="Pilih toko"
+                  options={stores.map((store) => ({ value: String(store.id), label: store.name }))}
+                />
+                <SelectControl
+                  icon={<CalendarDays size={16} />}
+                  value={month}
+                  onChange={setMonth}
+                  ariaLabel="Pilih bulan laporan"
+                  options={reportMonthOptions}
+                />
+              </>
+            )}
             <SelectControl
               icon={<CalendarDays size={16} />}
               value={year}
@@ -361,7 +391,7 @@ function App() {
               options={yearOptions}
               className="year-select"
             />
-            <button className="icon-button" onClick={refresh} title="Refresh"><RefreshCw size={17} /></button>
+            <button className="icon-button" onClick={activeView === "annual" ? refreshAnnual : refresh} title="Refresh"><RefreshCw size={17} /></button>
           </div>
         </header>
 
@@ -392,6 +422,7 @@ function App() {
           />
         )}
         {activeView === "sku" && <SkuView mappings={mappings} storeId={storeId} onSaved={refresh} />}
+        {activeView === "annual" && <AnnualSummary report={annualReport} loading={loading} />}
         {stores.length === 0 && !loading && (
           <FirstStoreDialog
             value={firstStoreName}
@@ -517,6 +548,128 @@ function Dashboard({ report, loading, marketplace }) {
         <ProductTable products={products} marketplace={marketplace} />
       </div>
       {isTikTok && <UploadStatusPanel items={report?.imports ?? []} isYearReport={isYearReport} className="wide-table" />}
+    </section>
+  );
+}
+
+function AnnualSummary({ report, loading }) {
+  const rows = report?.rows ?? [];
+  const totals = report?.totals ?? {};
+  const chartData = useMemo(() => rows.map((row) => ({
+    store: row.storeName,
+    Shopee: row.shopee.netProfit,
+    TikTok: row.tiktok.netProfit,
+  })), [rows]);
+
+  if (loading) return <div className="empty-state">Memuat laporan tahunan...</div>;
+
+  return (
+    <section className="annual-grid">
+      <div className="annual-kpi-strip">
+        <Kpi
+          title="Profit Bersih Shopee"
+          value={currency(totals.shopeeNetProfit)}
+          note={`${number(rows.length)} toko`}
+          intent={totals.shopeeNetProfit >= 0 ? "good" : "bad"}
+        />
+        <Kpi
+          title="Profit Bersih TikTok"
+          value={currency(totals.tiktokNetProfit)}
+          note={`${number(rows.length)} toko`}
+          intent={totals.tiktokNetProfit >= 0 ? "good" : "bad"}
+        />
+        <Kpi
+          title="Total Profit Bersih"
+          value={currency(totals.netProfit)}
+          note={totals.incompleteStores ? `${number(totals.incompleteStores)} toko perlu diperiksa` : "Semua data lengkap"}
+          intent={totals.netProfit >= 0 ? "good" : "bad"}
+        />
+      </div>
+
+      <div className="panel annual-chart-panel">
+        <div className="panel-head">
+          <div>
+            <h2>Perbandingan Profit per Toko</h2>
+            <p>Profit bersih Shopee dan TikTok untuk tahun {report?.year}.</p>
+          </div>
+        </div>
+        <div className="chart-wrap annual-chart">
+          <ResponsiveContainer>
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+              <XAxis dataKey="store" tick={{ fontSize: 11 }} interval={0} />
+              <YAxis tickFormatter={compact} tick={{ fontSize: 12 }} />
+              <Tooltip formatter={(value) => currency(value)} />
+              <Legend />
+              <ReferenceLine y={0} stroke="#9ca3af" />
+              <Bar dataKey="Shopee" fill="#ea580c" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="TikTok" fill="#0f766e" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      <div className="panel annual-table-panel">
+        <div className="panel-head">
+          <div>
+            <h2>Ringkasan Semua Toko</h2>
+            <p>Diurutkan berdasarkan total profit bersih terbesar.</p>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="annual-table">
+            <thead>
+              <tr>
+                <th>Toko</th>
+                <th>Modal Shopee</th>
+                <th>Profit Shopee</th>
+                <th>Modal TikTok</th>
+                <th>Profit TikTok</th>
+                <th>Total Profit</th>
+                <th>Kelengkapan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
+                <tr><td colSpan="7" className="empty-cell">Belum ada toko untuk ditampilkan.</td></tr>
+              )}
+              {rows.map((row) => (
+                <tr key={row.storeId}>
+                  <td><strong>{row.storeName}</strong></td>
+                  <td>{currency(row.shopee.cogs)}</td>
+                  <td className={row.shopee.netProfit >= 0 ? "positive" : "negative"}>{currency(row.shopee.netProfit)}</td>
+                  <td>{currency(row.tiktok.cogs)}</td>
+                  <td className={row.tiktok.netProfit >= 0 ? "positive" : "negative"}>{currency(row.tiktok.netProfit)}</td>
+                  <td className={`annual-total-cell ${row.totalNetProfit >= 0 ? "positive" : "negative"}`}>{currency(row.totalNetProfit)}</td>
+                  <td>
+                    {row.complete ? (
+                      <span className="tag complete">Lengkap</span>
+                    ) : (
+                      <div className="annual-issues">
+                        <span className="tag warn">Perlu diperiksa</span>
+                        {row.issues.map((issue) => <span key={issue}>{issue}</span>)}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {rows.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td><strong>GRAND TOTAL</strong></td>
+                  <td>{currency(totals.shopeeCogs)}</td>
+                  <td className={totals.shopeeNetProfit >= 0 ? "positive" : "negative"}>{currency(totals.shopeeNetProfit)}</td>
+                  <td>{currency(totals.tiktokCogs)}</td>
+                  <td className={totals.tiktokNetProfit >= 0 ? "positive" : "negative"}>{currency(totals.tiktokNetProfit)}</td>
+                  <td className={`grand-total ${totals.netProfit >= 0 ? "positive" : "negative"}`}>{currency(totals.netProfit)}</td>
+                  <td>{totals.incompleteStores ? `${number(totals.incompleteStores)} toko perlu diperiksa` : "Semua lengkap"}</td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </div>
     </section>
   );
 }

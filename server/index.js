@@ -6,7 +6,7 @@ import express from "express";
 import multer from "multer";
 import { all, dbKind, get, migrate, run, transaction } from "./db.js";
 import { parseShopeeFile } from "./parser.js";
-import { buildReport, periodFrom } from "./reporting.js";
+import { buildAnnualSummary, buildReport, periodFrom } from "./reporting.js";
 import { parseTikTokFiles } from "./tiktok-parser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -388,6 +388,13 @@ app.get("/api/report", asyncRoute(async (req, res) => {
     year: req.query.year ?? new Date().getFullYear(),
     month: req.query.month ?? "all",
     marketplace,
+  });
+  res.json(report);
+}));
+
+app.get("/api/annual-summary", asyncRoute(async (req, res) => {
+  const report = await buildAnnualSummary({
+    year: req.query.year ?? new Date().getFullYear(),
   });
   res.json(report);
 }));

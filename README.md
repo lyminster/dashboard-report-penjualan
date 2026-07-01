@@ -10,6 +10,7 @@ Aplikasi web untuk mengolah laporan Shopee dan TikTok Shop per toko dan periode,
 - Upload bulanan untuk 2 file TikTok: Income/Settlement dan Semua Pesanan.
 - Upload ulang toko + bulan + tahun yang sama otomatis mengganti data lama.
 - Laporan berdasarkan bulan atau full tahun.
+- Laporan tahunan semua toko yang membandingkan modal dan profit Shopee/TikTok, lengkap dengan grafik dan grand total.
 - Grafik tren income, biaya iklan, dan profit bersih.
 - Tabel profit per produk.
 - Menu mapping ID produk Shopee ke SKU internal dan harga modal.
@@ -87,6 +88,15 @@ Aturan perhitungannya:
 - Upload ulang periode TikTok hanya mengganti data TikTok pada periode tersebut dan tidak menghapus data Shopee.
 
 File TikTok yang sudah diuji memiliki kolom utama `ID Pesanan/Penyesuaian`, `Jumlah penyelesaian pembayaran`, `Total Pendapatan`, `Total Biaya`, `Order ID`, `Order Status`, `Seller SKU`, `Product Name`, `Quantity`, dan `SKU Subtotal After Discount`.
+
+## Laporan Tahunan Semua Toko
+
+Menu `Laporan Tahunan` menampilkan seluruh toko untuk tahun yang dipilih, termasuk toko yang belum memiliki transaksi.
+
+- Profit Shopee dihitung dari income dilepas dikurangi modal dan biaya iklan.
+- Profit TikTok dihitung dari settlement dikurangi modal karena biaya TikTok sudah termasuk dalam nilai settlement.
+- Tabel menampilkan modal dan profit setiap marketplace, total profit per toko, serta grand total semua toko.
+- Status `Perlu diperiksa` muncul jika masih ada SKU tanpa harga modal atau settlement TikTok yang belum cocok dengan file Semua Pesanan.
 
 ## Penyimpanan File Upload
 

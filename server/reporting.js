@@ -18,6 +18,134 @@ export function periodRange({ year, month }) {
   return { start: `${y}-01`, end: `${y}-12` };
 }
 
+function rowsByStore(rows) {
+  return new Map(rows.map((row) => [String(row.store_id), row]));
+}
+
+export function composeAnnualSummary({ year, stores, shopeeSales, shopeeAds, tiktokSummaries, tiktokSales }) {
+  const shopeeSalesByStore = rowsByStore(shopeeSales);
+  const shopeeAdsByStore = rowsByStore(shopeeAds);
+  const tiktokSummariesByStore = rowsByStore(tiktokSummaries);
+  const tiktokSalesByStore = rowsByStore(tiktokSales);
+
+  const rows = stores.map((store) => {
+    const storeKey = String(store.id);
+    const shopeeSalesRow = shopeeSalesByStore.get(storeKey) ?? {};
+    const shopeeAdsRow = shopeeAdsByStore.get(storeKey) ?? {};
+    const tiktokSummaryRow = tiktokSummariesByStore.get(storeKey) ?? {};
+    const tiktokSalesRow = tiktokSalesByStore.get(storeKey) ?? {};
+    const shopeeIncome = Number(shopeeSalesRow.income_received ?? 0);
+    const shopeeCogs = Number(shopeeSalesRow.cogs ?? 0);
+    const shopeeAdSpend = Number(shopeeAdsRow.ad_spend ?? 0);
+    const shopeeNetProfit = shopeeIncome - shopeeCogs - shopeeAdSpend;
+    const tiktokIncome = Number(tiktokSummaryRow.income_received ?? 0);
+    const tiktokCogs = Number(tiktokSalesRow.cogs ?? 0);
+    const tiktokNetProfit = tiktokIncome - tiktokCogs;
+    const shopeeMissingCosts = Number(shopeeSalesRow.missing_costs ?? 0);
+    const tiktokMissingCosts = Number(tiktokSalesRow.missing_costs ?? 0);
+    const tiktokUnmatchedOrders = Number(tiktokSummaryRow.unmatched_orders ?? 0);
+    const issues = [];
+    if (shopeeMissingCosts) issues.push(`${shopeeMissingCosts} SKU Shopee tanpa modal`);
+    if (tiktokMissingCosts) issues.push(`${tiktokMissingCosts} SKU TikTok tanpa modal`);
+    if (tiktokUnmatchedOrders) issues.push(`${tiktokUnmatchedOrders} settlement TikTok belum cocok`);
+
+    return {
+      storeId: Number(store.id),
+      storeName: store.name,
+      shopee: {
+        incomeReceived: shopeeIncome,
+        adSpend: shopeeAdSpend,
+        cogs: shopeeCogs,
+        netProfit: shopeeNetProfit,
+        missingCosts: shopeeMissingCosts,
+      },
+      tiktok: {
+        incomeReceived: tiktokIncome,
+        cogs: tiktokCogs,
+        netProfit: tiktokNetProfit,
+        missingCosts: tiktokMissingCosts,
+        unmatchedOrders: tiktokUnmatchedOrders,
+        unmatchedIncome: Number(tiktokSummaryRow.unmatched_income ?? 0),
+      },
+      totalNetProfit: shopeeNetProfit + tiktokNetProfit,
+      complete: issues.length === 0,
+      issues,
+    };
+  }).sort((a, b) => b.totalNetProfit - a.totalNetProfit || a.storeName.localeCompare(b.storeName));
+
+  const totals = rows.reduce((acc, row) => {
+    acc.shopeeCogs += row.shopee.cogs;
+    acc.shopeeNetProfit += row.shopee.netProfit;
+    acc.tiktokCogs += row.tiktok.cogs;
+    acc.tiktokNetProfit += row.tiktok.netProfit;
+    acc.netProfit += row.totalNetProfit;
+    acc.incompleteStores += row.complete ? 0 : 1;
+    return acc;
+  }, {
+    shopeeCogs: 0,
+    shopeeNetProfit: 0,
+    tiktokCogs: 0,
+    tiktokNetProfit: 0,
+    netProfit: 0,
+    incompleteStores: 0,
+  });
+
+  return { year: Number(year), rows, totals };
+}
+
+export async function buildAnnualSummary({ year }) {
+  const range = periodRange({ year, month: "all" });
+  const [stores, shopeeSales, shopeeAds, tiktokSummaries, tiktokSales] = await Promise.all([
+    all("SELECT id, name FROM stores ORDER BY name"),
+    all(
+      `SELECT ps.store_id,
+        SUM(ps.income_received) income_received,
+        SUM(ps.quantity * COALESCE(pm.cost_price, 0)) cogs,
+        COUNT(DISTINCT CASE
+          WHEN ps.quantity > 0 AND COALESCE(pm.cost_price, 0) = 0 THEN ps.product_id
+        END) missing_costs
+      FROM product_sales ps
+      LEFT JOIN product_mappings pm
+        ON pm.store_id = ps.store_id AND pm.product_id = ps.product_id
+      WHERE ps.marketplace = 'shopee' AND ps.period BETWEEN ? AND ?
+      GROUP BY ps.store_id`,
+      [range.start, range.end],
+    ),
+    all(
+      `SELECT store_id, SUM(ad_spend) ad_spend
+      FROM ad_stats
+      WHERE marketplace = 'shopee' AND period BETWEEN ? AND ?
+      GROUP BY store_id`,
+      [range.start, range.end],
+    ),
+    all(
+      `SELECT store_id,
+        SUM(income_received) income_received,
+        SUM(unmatched_orders) unmatched_orders,
+        SUM(unmatched_income) unmatched_income
+      FROM marketplace_summaries
+      WHERE marketplace = 'tiktok' AND period BETWEEN ? AND ?
+      GROUP BY store_id`,
+      [range.start, range.end],
+    ),
+    all(
+      `SELECT ps.store_id,
+        SUM(ps.quantity * COALESCE(pm.cost_price, 0)) cogs,
+        COUNT(DISTINCT CASE
+          WHEN ps.quantity > 0 AND COALESCE(pm.cost_price, 0) = 0 THEN ps.seller_sku
+        END) missing_costs
+      FROM product_sales ps
+      LEFT JOIN product_mappings pm
+        ON pm.store_id = ps.store_id AND LOWER(pm.sku) = LOWER(ps.seller_sku)
+      WHERE ps.marketplace = 'tiktok' AND ps.period BETWEEN ? AND ?
+      GROUP BY ps.store_id`,
+      [range.start, range.end],
+    ),
+  ]);
+
+  return composeAnnualSummary({ year, stores, shopeeSales, shopeeAds, tiktokSummaries, tiktokSales });
+}
+
 export async function buildReport({ storeId, year, month, marketplace = "shopee" }) {
   if (marketplace === "tiktok") return buildTikTokReport({ storeId, year, month });
   const range = periodRange({ year, month });
