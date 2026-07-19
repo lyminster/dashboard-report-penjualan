@@ -1,9 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import Database from "better-sqlite3";
-import pg from "pg";
-
-const { Pool } = pg;
 
 const isPostgres = Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
 const dataDir = path.join(process.cwd(), "server", "data");
@@ -12,11 +8,17 @@ let sqlite;
 let pool;
 
 if (isPostgres) {
-  pool = new Pool({
+  const { default: pg } = await import("pg");
+  pool = new pg.Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: process.env.DATABASE_URL.includes("localhost") ? false : { rejectUnauthorized: false },
+    max: Number(process.env.PG_POOL_MAX ?? 3),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+    allowExitOnIdle: true,
   });
 } else {
+  const { default: Database } = await import("better-sqlite3");
   fs.mkdirSync(dataDir, { recursive: true });
   sqlite = new Database(path.join(dataDir, "salespilot.sqlite"));
   sqlite.pragma("journal_mode = WAL");

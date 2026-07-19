@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BarChart3,
+  Banknote,
   CalendarDays,
   CalendarRange,
   CheckCircle2,
@@ -12,7 +13,9 @@ import {
   Database,
   FileSpreadsheet,
   LineChart,
+  Megaphone,
   Music2,
+  Package,
   PackageSearch,
   Plus,
   RefreshCw,
@@ -20,7 +23,9 @@ import {
   Search,
   ShoppingBag,
   Store,
+  TrendingUp,
   Upload,
+  WalletCards,
 } from "lucide-react";
 import {
   Area,
@@ -338,6 +343,7 @@ function App() {
           })}
         </div>
         <nav className="nav-list">
+          <span className="nav-label">NAVIGASI</span>
           <button className={activeView === "dashboard" ? "active" : ""} onClick={() => setActiveView("dashboard")}>
             <LineChart size={18} /> Dashboard
           </button>
@@ -474,11 +480,11 @@ function Dashboard({ report, loading, marketplace }) {
   return (
     <section className="dashboard-grid">
       <div className="kpi-strip">
-        <Kpi title={isTikTok ? "Pendapatan Kotor" : "Omzet"} value={currency(totals.grossSales)} note={isTikTok ? "Sebelum biaya TikTok" : `${number(totals.quantity)} unit`} />
-        <Kpi title={isTikTok ? "Dana Diselesaikan" : "Income Diterima"} value={currency(totals.incomeReceived)} note={isTikTok ? "Settlement TikTok" : "Dana dilepas Shopee"} />
-        <Kpi title={isTikTok ? "Biaya TikTok" : "Biaya Iklan"} value={currency(isTikTok ? totals.fees : totals.adSpend)} note={isTikTok ? `${number(totals.quantity)} unit teralokasi` : `ROAS ${Number(totals.roas ?? 0).toFixed(2)}x`} />
-        <Kpi title="Total Modal" value={currency(totals.cogs)} note="COGS dari SKU & modal" />
-        <Kpi title="Profit Bersih" value={currency(totals.netProfit)} note={`Margin ${percent(totals.margin)}`} intent={totals.netProfit >= 0 ? "good" : "bad"} />
+        <Kpi icon={TrendingUp} title={isTikTok ? "Pendapatan Kotor" : "Omzet"} value={currency(totals.grossSales)} note={isTikTok ? "Sebelum biaya TikTok" : `${number(totals.quantity)} unit`} />
+        <Kpi icon={WalletCards} title={isTikTok ? "Dana Diselesaikan" : "Income Diterima"} value={currency(totals.incomeReceived)} note={isTikTok ? "Settlement TikTok" : "Dana dilepas Shopee"} />
+        <Kpi icon={Megaphone} tone="coral" title={isTikTok ? "Biaya TikTok" : "Biaya Iklan"} value={currency(isTikTok ? totals.fees : totals.adSpend)} note={isTikTok ? `${number(totals.quantity)} unit teralokasi` : `ROAS ${Number(totals.roas ?? 0).toFixed(2)}x`} />
+        <Kpi icon={Package} tone="blue" title="Total Modal" value={currency(totals.cogs)} note="COGS dari SKU & modal" />
+        <Kpi icon={Banknote} tone="lime" title="Profit Bersih" value={currency(totals.netProfit)} note={`Margin ${percent(totals.margin)}`} intent={totals.netProfit >= 0 ? "good" : "bad"} />
       </div>
 
       {isTikTok ? (
@@ -567,18 +573,23 @@ function AnnualSummary({ report, loading }) {
     <section className="annual-grid">
       <div className="annual-kpi-strip">
         <Kpi
+          icon={ShoppingBag}
+          tone="coral"
           title="Profit Bersih Shopee"
           value={currency(totals.shopeeNetProfit)}
           note={`${number(rows.length)} toko`}
           intent={totals.shopeeNetProfit >= 0 ? "good" : "bad"}
         />
         <Kpi
+          icon={Music2}
           title="Profit Bersih TikTok"
           value={currency(totals.tiktokNetProfit)}
           note={`${number(rows.length)} toko`}
           intent={totals.tiktokNetProfit >= 0 ? "good" : "bad"}
         />
         <Kpi
+          icon={Banknote}
+          tone="lime"
           title="Total Profit Bersih"
           value={currency(totals.netProfit)}
           note={totals.incompleteStores ? `${number(totals.incompleteStores)} toko perlu diperiksa` : "Semua data lengkap"}
@@ -847,12 +858,15 @@ function UploadStatusPanel({ items, isYearReport = false, className = "" }) {
   );
 }
 
-function Kpi({ title, value, note, intent }) {
+function Kpi({ icon: Icon = Banknote, title, value, note, intent, tone = "teal" }) {
   return (
-    <div className={`kpi ${intent ?? ""}`}>
-      <span>{title}</span>
-      <strong>{value}</strong>
-      <em>{note}</em>
+    <div className={`kpi ${intent ?? ""} tone-${tone}`}>
+      <div className="kpi-icon"><Icon size={20} strokeWidth={1.8} /></div>
+      <div className="kpi-copy">
+        <span>{title}</span>
+        <strong>{value}</strong>
+        <em>{note}</em>
+      </div>
     </div>
   );
 }

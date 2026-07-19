@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import XLSX from "xlsx";
 
 function normalizeKey(value) {
@@ -70,7 +71,7 @@ function requireColumns(headers, columns, label) {
 }
 
 function readWorkbook(file) {
-  return XLSX.read(file.buffer, { type: "buffer", raw: false, cellDates: false });
+  return XLSX.read(file.buffer ?? fs.readFileSync(file.path), { type: "buffer", raw: false, cellDates: false });
 }
 
 export function parseTikTokIncome(file) {
@@ -111,12 +112,10 @@ export function parseTikTokIncome(file) {
       grossSales: 0,
       incomeReceived: 0,
       fees: 0,
-      rawRows: [],
     };
     current.grossSales += parseNumber(row["Total Pendapatan"]);
     current.incomeReceived += parseNumber(row["Jumlah penyelesaian pembayaran"]);
     current.fees += Math.abs(parseNumber(row["Total Biaya"]));
-    current.rawRows.push(row);
     orders.set(orderId, current);
     for (const column of feeColumns) feeBreakdown[column] += Math.abs(parseNumber(row[column]));
   }
@@ -182,7 +181,6 @@ export function parseTikTokOrders(file) {
       quantity: Math.round(parseNumber(row.Quantity)),
       returnedQuantity: Math.round(parseNumber(row["Sku Quantity of return"])),
       subtotalAfterDiscount: parseNumber(row["SKU Subtotal After Discount"]),
-      rawRow: row,
     });
     orders.set(orderId, current);
   }
@@ -253,21 +251,12 @@ export function reconcileTikTokFiles(income, orders) {
         grossSales: 0,
         incomeReceived: 0,
         fees: 0,
-        rawRows: [],
       };
       current.productName = current.productName || line.productName;
       current.quantity += Math.max(0, line.quantity - line.returnedQuantity);
       current.grossSales += grossAllocations[index];
       current.incomeReceived += incomeAllocations[index];
       current.fees += feeAllocations[index];
-      current.rawRows.push({
-        orderId: incomeOrder.orderId,
-        allocatedGrossSales: grossAllocations[index],
-        allocatedIncome: incomeAllocations[index],
-        allocatedFees: feeAllocations[index],
-        incomeRows: incomeOrder.rawRows,
-        orderRow: line.rawRow,
-      });
       grouped.set(normalizedSku, current);
     });
   }

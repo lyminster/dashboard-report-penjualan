@@ -15,7 +15,7 @@ Aplikasi web untuk mengolah laporan Shopee dan TikTok Shop per toko dan periode,
 - Tabel profit per produk.
 - Menu mapping ID produk Shopee ke SKU internal dan harga modal.
 - Seller SKU TikTok otomatis memakai harga modal SKU yang sama dari toko tersebut.
-- Database lokal SQLite, atau PostgreSQL jika `DATABASE_URL` diset di Railway.
+- Versi utama di OpenAI Sites memakai Cloudflare D1, sehingga frontend, API, dan database berada dalam satu deployment.
 
 ## Jalan Lokal
 
@@ -39,7 +39,28 @@ npm run dev
 
 Frontend development berjalan di `http://localhost:5173` dan API di `http://localhost:3000`.
 
-## Deploy Railway
+## Deploy OpenAI Sites
+
+Aplikasi Sites berada di folder `sites-app/` dan sudah mencakup:
+
+- frontend Vinext/React;
+- API route berbasis Cloudflare Worker;
+- database D1 dengan schema dan seed data Tamai/Tacuan;
+- parser upload Shopee dan TikTok Shop.
+
+Build lokal:
+
+```bash
+cd sites-app
+npm install
+npm run build
+```
+
+Konfigurasi project dan binding database tersimpan di `sites-app/.openai/hosting.json`. Migration D1 berada di `sites-app/drizzle/`. File `0001_railway_seed.sql` berisi data awal dari export PostgreSQL terakhir dan hanya dijalankan saat database Sites dibuat.
+
+File Excel/CSV tetap tidak disimpan sebagai file. Worker membaca upload di memori request, menyimpan hasil ekstraknya ke D1, lalu melepaskan buffer setelah request selesai.
+
+## Deploy Railway (Legacy)
 
 1. Push project ini ke GitHub.
 2. Buat project baru di Railway dari repo tersebut.
@@ -56,6 +77,14 @@ Build command akan terdeteksi dari `package.json`. Jika perlu, set manual:
 ```bash
 npm install && npm run build
 ```
+
+### Penggunaan Memory di Railway
+
+- Parser Excel dimuat hanya ketika ada proses upload, sehingga proses yang baru bangun dari sleep memakai memory lebih kecil.
+- Upload diproses melalui file sementara di disk container dan otomatis dihapus setelah request selesai.
+- PostgreSQL memakai maksimal 3 koneksi per instance secara default. Nilai ini dapat diubah dengan environment variable `PG_POOL_MAX`.
+- Endpoint `GET /api/health` menampilkan `rss` dan `heapUsed` dalam MB untuk membantu memantau memory aplikasi.
+- Data mentah tetap disimpan satu kali di tabel `raw_rows`; tabel ringkasan produk tidak lagi menyimpan salinan JSON yang sama.
 
 ## Catatan Data Shopee
 

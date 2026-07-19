@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import XLSX from "xlsx";
 
 const aliases = {
@@ -78,7 +79,7 @@ function findValue(row, field) {
 }
 
 function readRows(file) {
-  const workbook = XLSX.read(file.buffer, { type: "buffer", raw: false });
+  const workbook = XLSX.read(file.buffer ?? fs.readFileSync(file.path), { type: "buffer", raw: false });
   const rawRows = sheetRows(workbook);
   const detected = rowsFromHeader(rawRows, (row) => row.some((cell) => normalizeKey(cell) === "kode produk"));
   if (detected.length) return detected;
@@ -104,11 +105,9 @@ function groupByProduct(rows, kind) {
       clicks: 0,
       orders: 0,
       adSales: 0,
-      rawRows: [],
     };
 
     current.productName = current.productName || productName;
-    current.rawRows.push(row);
 
     if (kind === "ads") {
       current.adSpend += parseNumber(findValue(row, "adSpend"));
@@ -140,7 +139,7 @@ export function parseShopeeFile(file, kind) {
 }
 
 function parseStatsFile(file) {
-  const workbook = XLSX.read(file.buffer, { type: "buffer", raw: false });
+  const workbook = XLSX.read(file.buffer ?? fs.readFileSync(file.path), { type: "buffer", raw: false });
   const statusRows = [
     ["Pesanan Dibuat", "Pesanan Dibuat"],
     ["Pesanan Siap Dikirim", "Pesanan Siap Dikirim"],
@@ -186,7 +185,6 @@ function parseStatsFile(file) {
       grossSales: parseNumber(row[4]),
       incomeReceived: 0,
       fees: 0,
-      rawRows: [Object.fromEntries(uniqueHeaders(headers).map((header, index) => [header, row[index] ?? ""]))],
     }));
   const grouped = new Map();
   for (const product of productRows) {
@@ -196,12 +194,10 @@ function parseStatsFile(file) {
       grossSales: 0,
       incomeReceived: 0,
       fees: 0,
-      rawRows: [],
     };
     current.productName = current.productName || product.productName;
     current.quantity += product.quantity;
     current.grossSales += product.grossSales;
-    current.rawRows.push(...product.rawRows);
     grouped.set(product.productId, current);
   }
   const products = [...grouped.values()];
@@ -216,7 +212,7 @@ function parseStatsFile(file) {
 }
 
 function parseIncomeFile(file) {
-  const workbook = XLSX.read(file.buffer, { type: "buffer", raw: false });
+  const workbook = XLSX.read(file.buffer ?? fs.readFileSync(file.path), { type: "buffer", raw: false });
   const summaryRows = workbook.SheetNames.includes("Summary") ? sheetRows(workbook, "Summary") : [];
   const incomeRows = workbook.SheetNames.includes("Income")
     ? rowsFromHeader(sheetRows(workbook, "Income"), (row) => normalizeKey(row[0]) === "no." && row.some((cell) => normalizeKey(cell) === "total penghasilan"))
@@ -278,7 +274,6 @@ function parseIncomeFile(file) {
       productId,
       productName,
       processingFee: Math.abs(processingFee),
-      rawRow: row,
     });
     productsByOrder.set(orderNo, current);
   }
@@ -310,21 +305,12 @@ function parseIncomeFile(file) {
         grossSales: 0,
         incomeReceived: 0,
         fees: 0,
-        rawRows: [],
       };
       current.productName = current.productName || product.productName;
       current.quantity += 1;
       current.grossSales += grossSales;
       current.incomeReceived += incomeReceived;
       current.fees += product.processingFee;
-      current.rawRows.push({
-        orderNo,
-        totalOrderIncome,
-        totalOrderGrossSales,
-        allocatedIncome: incomeReceived,
-        allocatedGrossSales: grossSales,
-        ...product.rawRow,
-      });
       groupedProducts.set(product.productId, current);
     });
   }

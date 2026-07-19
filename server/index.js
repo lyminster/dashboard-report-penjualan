@@ -1,24 +1,47 @@
 import "dotenv/config";
+import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
 import multer from "multer";
 import { all, dbKind, get, migrate, run, transaction } from "./db.js";
-import { parseShopeeFile } from "./parser.js";
 import { buildAnnualSummary, buildReport, periodFrom } from "./reporting.js";
-import { parseTikTokFiles } from "./tiktok-parser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024 } });
+const upload = multer({ dest: os.tmpdir(), limits: { fileSize: 30 * 1024 * 1024 } });
 const port = Number(process.env.PORT ?? 3000);
+let shopeeParserPromise;
+let tiktokParserPromise;
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+function asyncUploadRoute(handler) {
+  return asyncRoute(async (req, res, next) => {
+    try {
+      return await handler(req, res, next);
+    } finally {
+      const files = Object.values(req.files ?? {}).flat();
+      await Promise.allSettled(files.map((file) => file.path && fs.unlink(file.path)));
+    }
+  });
+}
+
+function loadShopeeParser() {
+  shopeeParserPromise ??= import("./parser.js");
+  return shopeeParserPromise;
+}
+
+function loadTikTokParser() {
+  tiktokParserPromise ??= import("./tiktok-parser.js");
+  return tiktokParserPromise;
 }
 
 function requireFile(files, name) {
@@ -44,13 +67,11 @@ function mergeProductMaps(groups) {
         clicks: 0,
         orders: 0,
         adSales: 0,
-        rawRows: [],
       };
       current.productName = current.productName || item.productName;
       for (const key of ["quantity", "grossSales", "incomeReceived", "fees", "adSpend", "impressions", "clicks", "orders", "adSales"]) {
         current[key] += Number(item[key] ?? 0);
       }
-      current.rawRows.push(...(item.rawRows ?? []));
       merged.set(productId, current);
     }
   }
@@ -67,21 +88,27 @@ function mergeSalesProducts(incomeProducts) {
       grossSales: 0,
       incomeReceived: 0,
       fees: 0,
-      rawRows: [],
     };
     current.productName = current.productName || item.productName;
     if (Number(item.quantity ?? 0) > 0) current.quantity = Number(item.quantity ?? 0);
     if (Number(item.grossSales ?? 0) > 0) current.grossSales = Number(item.grossSales ?? 0);
     current.incomeReceived += Number(item.incomeReceived ?? 0);
     current.fees += Number(item.fees ?? 0);
-    current.rawRows.push(...(item.rawRows ?? []));
     merged.set(item.productId, current);
   }
   return [...merged.values()];
 }
 
 app.get("/api/health", asyncRoute(async (_req, res) => {
-  res.json({ ok: true, db: dbKind });
+  const memory = process.memoryUsage();
+  res.json({
+    ok: true,
+    db: dbKind,
+    memoryMb: {
+      rss: Math.round(memory.rss / 1024 / 1024),
+      heapUsed: Math.round(memory.heapUsed / 1024 / 1024),
+    },
+  });
 }));
 
 app.get("/api/stores", asyncRoute(async (_req, res) => {
@@ -101,7 +128,7 @@ app.post("/api/imports", upload.fields([
   { name: "ads", maxCount: 1 },
   { name: "income", maxCount: 1 },
   { name: "stats", maxCount: 1 },
-]), asyncRoute(async (req, res) => {
+]), asyncUploadRoute(async (req, res) => {
   const storeId = Number(req.body.storeId);
   const period = periodFrom(req.body.year, req.body.month);
   if (!storeId) return res.status(400).json({ error: "Toko wajib dipilih." });
@@ -114,6 +141,7 @@ app.post("/api/imports", upload.fields([
     stats: requireFile(req.files, "stats"),
   };
 
+  const { parseShopeeFile } = await loadShopeeParser();
   const parsed = {
     ads: parseShopeeFile(files.ads, "ads"),
     income: parseShopeeFile(files.income, "income"),
@@ -146,7 +174,7 @@ app.post("/api/imports", upload.fields([
         `INSERT INTO product_sales
           (store_id, marketplace, period, product_id, product_name, quantity, gross_sales, income_received, fees, raw_json)
         VALUES (?, 'shopee', ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [storeId, period, item.productId, item.productName, item.quantity, item.grossSales, item.incomeReceived, item.fees, JSON.stringify(item.rawRows)],
+        [storeId, period, item.productId, item.productName, item.quantity, item.grossSales, item.incomeReceived, item.fees, null],
       );
       await tx.run(
         `INSERT INTO product_mappings (store_id, product_id, product_name)
@@ -163,7 +191,7 @@ app.post("/api/imports", upload.fields([
         `INSERT INTO ad_stats
           (store_id, marketplace, period, product_id, product_name, ad_spend, impressions, clicks, orders, ad_sales, raw_json)
         VALUES (?, 'shopee', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [storeId, period, item.productId, item.productName, item.adSpend, item.impressions, item.clicks, item.orders, item.adSales, JSON.stringify(item.rawRows)],
+        [storeId, period, item.productId, item.productName, item.adSpend, item.impressions, item.clicks, item.orders, item.adSales, null],
       );
       await tx.run(
         `INSERT INTO product_mappings (store_id, product_id, product_name)
@@ -224,7 +252,7 @@ app.post("/api/imports", upload.fields([
 app.post("/api/imports/tiktok", upload.fields([
   { name: "income", maxCount: 1 },
   { name: "orders", maxCount: 1 },
-]), asyncRoute(async (req, res) => {
+]), asyncUploadRoute(async (req, res) => {
   const storeId = Number(req.body.storeId);
   const period = periodFrom(req.body.year, req.body.month);
   if (!storeId) return res.status(400).json({ error: "Toko wajib dipilih." });
@@ -235,6 +263,7 @@ app.post("/api/imports/tiktok", upload.fields([
     income: requireFile(req.files, "income"),
     orders: requireFile(req.files, "orders"),
   };
+  const { parseTikTokFiles } = await loadTikTokParser();
   const parsed = parseTikTokFiles(files.income, files.orders);
   const { products, statusRows, summary } = parsed.reconciled;
 
@@ -281,7 +310,7 @@ app.post("/api/imports/tiktok", upload.fields([
           item.grossSales,
           item.incomeReceived,
           item.fees,
-          JSON.stringify(item.rawRows),
+          null,
         ],
       );
       const existingMapping = await tx.get(
