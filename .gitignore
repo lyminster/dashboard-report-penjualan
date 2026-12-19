@@ -1,6 +1,7 @@
 node_modules/
 dist/
-server/data/
+.next/
+next-env.d.ts
 uploads/
 .env
 .DS_Store

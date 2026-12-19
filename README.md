@@ -13,78 +13,73 @@ Aplikasi web untuk mengolah laporan Shopee dan TikTok Shop per toko dan periode,
 - Laporan tahunan semua toko yang membandingkan modal dan profit Shopee/TikTok, lengkap dengan grafik dan grand total.
 - Grafik tren income, biaya iklan, dan profit bersih.
 - Tabel profit per produk.
-- Menu mapping ID produk Shopee ke SKU internal dan harga modal.
+- Thumbnail produk pada dashboard yang dapat diklik untuk membuka preview gambar.
+- Menu mapping produk berisi gambar, SKU internal, harga modal, dan harga grosir.
 - Seller SKU TikTok otomatis memakai harga modal SKU yang sama dari toko tersebut.
-- Versi utama di OpenAI Sites memakai Cloudflare D1, sehingga frontend, API, dan database berada dalam satu deployment.
+- Next.js menangani frontend dan backend API dalam satu proses lokal.
+- PostgreSQL berjalan di Docker Compose `dashboard_report_penjualan` dengan volume persisten.
 
 ## Jalan Lokal
 
+Persyaratan:
+
+- Node.js 22 atau lebih baru.
+- Docker Desktop dalam keadaan aktif.
+
+Install dependency satu kali:
+
 ```bash
 npm install
-npm run build
+```
+
+Setelah itu cukup jalankan:
+
+```bash
 npm start
 ```
 
-Buka:
+`npm start` otomatis:
+
+1. Menyalakan container `dashboard-report-penjualan-postgres`.
+2. Membuat database `dashboard_report_penjualan` bila belum ada.
+3. Membuat atau memperbarui schema database.
+4. Mengisi seed Tamai dan Tacuan bila database masih kosong.
+5. Menjalankan Next.js di:
 
 ```text
-http://localhost:3000
+http://localhost:3001
 ```
 
-Untuk mode development:
+Database menggunakan konfigurasi default berikut:
 
-```bash
-npm run dev
+```text
+Host     : localhost
+Port     : 5434
+Database : dashboard_report_penjualan
+Username : packrec
+Password : packrec
 ```
 
-Frontend development berjalan di `http://localhost:5173` dan API di `http://localhost:3000`.
+Jika dibutuhkan, koneksi dapat dioverride melalui environment variable `DATABASE_URL`.
 
-## Deploy OpenAI Sites
-
-Aplikasi Sites berada di folder `sites-app/` dan sudah mencakup:
-
-- frontend Vinext/React;
-- API route berbasis Cloudflare Worker;
-- database D1 dengan schema dan seed data Tamai/Tacuan;
-- parser upload Shopee dan TikTok Shop.
-
-Build lokal:
+Perintah tambahan:
 
 ```bash
-cd sites-app
-npm install
 npm run build
+npm run db:up
+npm run db:logs
+npm run db:down
 ```
 
-Konfigurasi project dan binding database tersimpan di `sites-app/.openai/hosting.json`. Migration D1 berada di `sites-app/drizzle/`. File `0001_railway_seed.sql` berisi data awal dari export PostgreSQL terakhir dan hanya dijalankan saat database Sites dibuat.
+`npm run db:down` menghentikan container tanpa menghapus data. Volume PostgreSQL tetap tersimpan untuk pemakaian berikutnya.
 
-File Excel/CSV tetap tidak disimpan sebagai file. Worker membaca upload di memori request, menyimpan hasil ekstraknya ke D1, lalu melepaskan buffer setelah request selesai.
+## Arsitektur Lokal
 
-## Deploy Railway (Legacy)
-
-1. Push project ini ke GitHub.
-2. Buat project baru di Railway dari repo tersebut.
-3. Tambahkan PostgreSQL plugin jika ingin database production yang persistent.
-4. Set environment variable `DATABASE_URL` dari PostgreSQL plugin.
-5. Railway akan menjalankan:
-
-```bash
-npm start
-```
-
-Build command akan terdeteksi dari `package.json`. Jika perlu, set manual:
-
-```bash
-npm install && npm run build
-```
-
-### Penggunaan Memory di Railway
-
-- Parser Excel dimuat hanya ketika ada proses upload, sehingga proses yang baru bangun dari sleep memakai memory lebih kecil.
-- Upload diproses melalui file sementara di disk container dan otomatis dihapus setelah request selesai.
-- PostgreSQL memakai maksimal 3 koneksi per instance secara default. Nilai ini dapat diubah dengan environment variable `PG_POOL_MAX`.
-- Endpoint `GET /api/health` menampilkan `rss` dan `heapUsed` dalam MB untuk membantu memantau memory aplikasi.
-- Data mentah tetap disimpan satu kali di tabel `raw_rows`; tabel ringkasan produk tidak lagi menyimpan salinan JSON yang sama.
+- Halaman React berada di `app/`.
+- Backend menggunakan Next.js Route Handler di `app/api/[...path]/route.js`.
+- Query PostgreSQL dan inisialisasi database berada di `lib-db.js`.
+- Schema dan seed berada di `database/`.
+- File Excel diproses langsung saat upload dan tidak disimpan sebagai file permanen.
 
 ## Catatan Data Shopee
 
@@ -93,9 +88,12 @@ Parser dibuat toleran terhadap variasi nama kolom umum seperti `ID Produk`, `Nam
 Untuk format file Shopee yang saat ini diuji:
 
 - File iklan dibaca dari header `Kode Produk`, `Nama Iklan`, `Dilihat`, `Jumlah Klik`, `Konversi`, `Produk Terjual`, `Omzet Penjualan`, dan `Biaya`.
+- Baris grup GMV Max tanpa `Kode Produk` tetap masuk ke total biaya iklan sebagai `Iklan Toko (tanpa ID Produk)`, tetapi tidak dibuat sebagai mapping SKU palsu.
 - File Shop Stats hanya dipakai untuk ringkasan status transaksi toko seperti `Pesanan Dibuat`, `Pesanan Siap Dikirim`, dan `Pesanan Dibayar`.
-- File Income dibaca dari sheet `Income`, terutama kolom `No. Pesanan` dan `Total Penghasilan`.
-- Income per produk dijoin melalui sheet `Order Processing Fee` atau `Seller Fee`, memakai `No. Pesanan`, `ID Produk`, dan `Nama Produk`.
+- Format Income lama tetap didukung melalui sheet `Income`, terutama kolom `No. Pesanan` dan `Total Penghasilan`, lalu dijoin ke `Order Processing Fee` atau `Seller Fee`.
+- Format Income baru dibaca dari sheet `Penghasilan`: baris `Order` menjadi sumber total dana dilepas dan omzet, sedangkan baris `Sku` menjadi sumber ID produk, nama produk, dan quantity.
+- Pada format baru, komponen pelepasan dana dari `Harga Produk` sampai `PPh 22` dijumlahkan per nomor pesanan dan dialokasikan ke SKU berdasarkan prorata `Biaya Proses Pesanan`.
+- SKU pada transaksi refund penuh tetap tersimpan untuk audit, tetapi tidak menambah quantity atau modal.
 - Omzet, qty transaksi, income diterima, modal, dan profit produk di laporan cash/profit hanya dihitung dari file Income.
 - Jika satu nomor pesanan berisi lebih dari satu produk, `Total Penghasilan` order dialokasikan ke baris produk memakai bobot `Biaya Proses Pesanan per Produk (Prorata harga produk tiap pesanan)`.
 
@@ -137,6 +135,8 @@ Yang disimpan di database:
 - data hasil ekstrak untuk laporan penjualan, iklan, status transaksi, dan mapping produk;
 - ringkasan settlement dan hasil rekonsiliasi TikTok per periode;
 - raw row hasil parsing dalam bentuk JSON untuk kebutuhan audit/debug.
+- gambar produk Mapping SKU dalam bentuk Base64 yang sudah diperkecil otomatis;
+- harga grosir produk sebagai referensi, tanpa mengubah perhitungan profit.
 
 Yang tidak disimpan:
 

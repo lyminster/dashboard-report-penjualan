@@ -1,0 +1,23 @@
+name: dashboard_report_penjualan
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dashboard-report-penjualan-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dashboard_report_penjualan
+      POSTGRES_USER: packrec
+      POSTGRES_PASSWORD: packrec
+    ports:
+      - "5434:5432"
+    volumes:
+      - dashboard-report-penjualan-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U packrec -d dashboard_report_penjualan"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  dashboard-report-penjualan-postgres-data:
